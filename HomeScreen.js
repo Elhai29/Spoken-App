@@ -10,11 +10,10 @@ import * as ImagePicker from 'expo-image-picker';
 import { Video, ResizeMode } from 'expo-av';
 
 import { NEXT_SHOW } from './data';
-import { can, ROLE_LABELS } from './lib/permissions';
+import { can, ROLE_LABELS, roleHeadline } from './lib/permissions';
 import { loadShow, saveShow, loadLocalVideos, saveLocalVideos } from './lib/store';
 import { countdownText, formatShowDate, isShowPast, validateShowInput, showDateToInputs } from './lib/show';
 import MessageModal from './components/MessageModal';
-import MyPermissions from './components/MyPermissions';
 import { nextShowParticipants } from './lib/participants';
 import { RSVP_CHOICES } from './lib/notifications';
 
@@ -28,6 +27,7 @@ export default function HomeScreen({
   // העיפרון ועריכת המופע: לכל המנהלים עם הרשאת עריכת מופע, לא למשתמשים/אורחים.
   const canEditShow = can(role, 'editShow', permissions);
   const canEditVideos = can(role, 'editVideos', permissions);
+  const canEditContent = can(role, 'editContent', permissions);
   const [show, setShow] = useState(NEXT_SHOW);
   const [timeLeft, setTimeLeft] = useState(() => countdownText(NEXT_SHOW.dateISO));
   const [localVideos, setLocalVideos] = useState([]);
@@ -310,14 +310,14 @@ export default function HomeScreen({
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <Text style={styles.welcomeText}>{userName ? `היי ${userName} 👋` : 'ברוכים הבאים 👋'}</Text>
-        {!!userName && (
-          <MyPermissions
-            role={role}
-            permissions={permissions}
-            isParticipant={participants.some(
+        {!!userName && roleHeadline(role, participants.some(
+          (p) => (p.username || p.name) === userName
+        )) && (
+          <Text style={styles.roleBadge}>
+            {roleHeadline(role, participants.some(
               (p) => (p.username || p.name) === userName
-            )}
-          />
+            ))}
+          </Text>
         )}
 
         {!!userName && showNotification && showNotification.dateISO === show.dateISO && !showPast && (
@@ -603,6 +603,7 @@ export default function HomeScreen({
               placeholderTextColor="#999"
               accessibilityLabel="מיקום המופע"
             />
+            {canEditContent && (<>
             <Text style={styles.fieldLabel}>תיאור / הערה</Text>
             <TextInput
               style={styles.input}
@@ -623,6 +624,7 @@ export default function HomeScreen({
               autoCorrect={false}
               accessibilityLabel="קישור לכרטיסים"
             />
+            </>)}
             {!!editError && <Text style={styles.errorText}>{editError}</Text>}
             <TouchableOpacity style={styles.saveButton} onPress={saveEditShow} accessibilityRole="button">
               <Text style={styles.saveButtonText}>שמירה</Text>
@@ -737,7 +739,8 @@ const styles = StyleSheet.create({
   videoHint: { fontSize: 14, color: '#666', fontWeight: '700', textAlign: 'center', marginBottom: 16 },
   deleteVideoText: { color: '#D32F2F', fontWeight: '800', textAlign: 'right', marginTop: 6 },
   roleBadge: {
-    alignSelf: 'flex-end', color: '#D32F2F', fontWeight: '900', fontSize: 14, marginBottom: 4,
+    alignSelf: 'center', color: '#D32F2F', fontWeight: '900', fontSize: 15,
+    marginTop: -6, marginBottom: 14, textAlign: 'center',
   },
   showTitle: { fontSize: 24, fontWeight: '900', color: '#1A1A1A', textAlign: 'center', marginBottom: 6 },
   ltrInput: { textAlign: 'left', writingDirection: 'ltr' },

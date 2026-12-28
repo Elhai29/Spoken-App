@@ -113,6 +113,6 @@ curl https://spoken-api.<your-subdomain>.workers.dev/api/state
 
 - סיסמאות נשמרות כ-PBKDF2-SHA256 עם salt (100,000 סבבים), לא כטקסט.
 - מנוי Push שמחזיר 404/410 נמחק אוטומטית בשליחה הבאה.
-- CORS פתוח רק ל-`https://spokenil.netlify.app` ול-localhost לפיתוח
+- CORS פתוח רק ל-`https://spoken-il.netlify.app` ול-localhost לפיתוח
   (משנים ב-`ALLOWED_ORIGIN` ב-`wrangler.toml`).
 - בדיקות: `npm test` מתיקיית `server/`.

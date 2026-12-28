@@ -8,7 +8,7 @@ workers_dev = true
 
 [vars]
 OWNER_USERNAME = "אלחי"
-ALLOWED_ORIGIN = "https://spokenil.netlify.app"
+ALLOWED_ORIGIN = "https://spoken-il.netlify.app"
 # את המפתח הציבורי מייצרים עם: node scripts/generate-vapid.mjs
 VAPID_PUBLIC_KEY = ""
 # לדוגמה: mailto:you@example.com
