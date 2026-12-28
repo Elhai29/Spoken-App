@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, StyleSheet,
+  View, Text, TextInput, TouchableOpacity, StyleSheet, Image,
   KeyboardAvoidingView, Platform, ScrollView,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -123,6 +123,12 @@ export default function AuthScreen({ userName, onLogin, onLogout }) {
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <View style={styles.inner}>
+          <Image
+            source={require('./assets/logo.png')}
+            style={styles.logoImage}
+            resizeMode="contain"
+            accessibilityLabel="הלוגו של SPOKEN IL"
+          />
           <Text style={styles.title}>{isRegistering ? 'הרשמה' : 'התחברות'}</Text>
           <Text style={styles.noteText}>
             אפשר לצפות במופעים ובמשתתפים גם בלי חשבון. התחברות נדרשת רק לעריכה ולניהול.
@@ -197,6 +203,7 @@ export default function AuthScreen({ userName, onLogin, onLogout }) {
 const styles = StyleSheet.create({
   container: { flexGrow: 1, backgroundColor: '#F4F4F4', justifyContent: 'center' },
   inner: { padding: 25, maxWidth: 480, width: '100%', alignSelf: 'center', alignItems: 'stretch' },
+  logoImage: { width: 220, height: 224, alignSelf: 'center', marginBottom: 8 },
   title: { fontSize: 32, fontWeight: '900', marginBottom: 14, color: '#1A1A1A', textAlign: 'center' },
   loggedText: { fontSize: 20, fontWeight: '800', color: '#1A1A1A', textAlign: 'center', marginBottom: 10 },
   noteText: { fontSize: 15, color: '#666', textAlign: 'center', lineHeight: 22, marginBottom: 24 },

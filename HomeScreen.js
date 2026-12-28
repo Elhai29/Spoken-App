@@ -183,13 +183,11 @@ export default function HomeScreen({ userName, isAdmin }) {
 
         <View style={styles.logoContainer}>
           <Image
-            source={require('./assets/logo.jpeg')}
+            source={require('./assets/logo.png')}
             style={styles.logoImage}
             resizeMode="contain"
             accessibilityLabel="הלוגו של spoken IL"
           />
-          <Text style={styles.logoTitleText}>{APP_NAME}</Text>
-          <Text style={styles.logoSubtitleText}>{APP_SLOGAN}</Text>
         </View>
 
         <View style={styles.countdownCard}>
@@ -380,7 +378,7 @@ const styles = StyleSheet.create({
   scrollContent: { padding: 20, paddingBottom: 50, maxWidth: 640, width: '100%', alignSelf: 'center' },
   welcomeText: { fontSize: 22, fontWeight: 'bold', color: '#1A1A1A', alignSelf: 'flex-end', marginBottom: 5 },
   logoContainer: { alignItems: 'center', marginBottom: 35, marginTop: 10 },
-  logoImage: { width: Math.min(width * 0.45, 240), height: 130 },
+  logoImage: { width: Math.min(width * 0.78, 360), height: Math.min(width * 0.78, 360) * 1.02 },
   logoTitleText: { fontSize: 38, fontWeight: '900', color: '#1A1A1A', marginTop: 8, letterSpacing: 2 },
   logoSubtitleText: { fontSize: 18, color: '#444', fontWeight: 'bold', marginTop: 6, textAlign: 'center' },
   countdownCard: {
