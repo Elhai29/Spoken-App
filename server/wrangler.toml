@@ -1,0 +1,25 @@
+# שרת SPOKEN על Cloudflare Workers.
+# סודות (JWT_SECRET, VAPID_PRIVATE_KEY) לא נמצאים כאן ולא בקוד —
+# מגדירים אותם רק עם: wrangler secret put <NAME>
+name = "spoken-api"
+main = "src/index.js"
+compatibility_date = "2026-12-28"
+workers_dev = true
+
+[vars]
+OWNER_USERNAME = "אלחי"
+ALLOWED_ORIGIN = "https://spokenil.netlify.app"
+# את המפתח הציבורי מייצרים עם: node scripts/generate-vapid.mjs
+VAPID_PUBLIC_KEY = ""
+# לדוגמה: mailto:you@example.com
+VAPID_SUBJECT = "mailto:"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "spoken-db"
+# החלף ב-id שתקבל מהפקודה: npx wrangler d1 create spoken-db
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "spoken-media"

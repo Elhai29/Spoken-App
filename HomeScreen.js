@@ -15,11 +15,15 @@ import { loadShow, saveShow, loadLocalVideos, saveLocalVideos } from './lib/stor
 import { countdownText, formatShowDate, isShowPast, validateShowInput, showDateToInputs } from './lib/show';
 import MessageModal from './components/MessageModal';
 import { nextShowParticipants } from './lib/participants';
+import { RSVP_CHOICES } from './lib/notifications';
 
 const { width } = Dimensions.get('window');
 const cardWidth = Math.min(width * 0.45, 220);
 
-export default function HomeScreen({ userName, role, permissions, participants = [], onNewShowDate }) {
+export default function HomeScreen({
+  userName, role, permissions, participants = [], onNewShowDate,
+  showNotification, myRsvpChoice, rsvpSummary, onAnswerRsvp, serverShow,
+}) {
   // העיפרון ועריכת המופע: לכל המנהלים עם הרשאת עריכת מופע, לא למשתמשים/אורחים.
   const canEditShow = can(role, 'editShow', permissions);
   const canEditVideos = can(role, 'editVideos', permissions);
@@ -47,7 +51,11 @@ export default function HomeScreen({ userName, role, permissions, participants =
 
   // עדכון מופע וסרטונים מקומיים נשמרים במכשיר ונטענים מחדש.
   useEffect(() => {
-    loadShow().then(setShow).catch(() => {});
+    if (serverShow && serverShow.dateISO) setShow(serverShow);
+  }, [serverShow]);
+
+  useEffect(() => {
+    loadShow().then((local) => { if (!serverShow) setShow(local); }).catch(() => {});
     loadLocalVideos().then(setLocalVideos).catch(() => {});
   }, []);
 
@@ -90,7 +98,7 @@ export default function HomeScreen({ userName, role, permissions, participants =
   // המשתתפים (לא נמחקים), ומסמנים ליינאפ חדש משם.
   const resetHomeForNewDate = async (previousShow, updatedShow) => {
     if (updatedShow.dateISO === previousShow.dateISO) return false;
-    if (onNewShowDate) await onNewShowDate(localVideos);
+    if (onNewShowDate) await onNewShowDate(localVideos, updatedShow);
     setLocalVideos([]);
     await saveLocalVideos([]);
     return true;
@@ -263,7 +271,8 @@ export default function HomeScreen({ userName, role, permissions, participants =
     });
   };
 
-  // גלילת סרטונים שמאלה בגרירה/החלקה, בלי חיצי בחירה.
+  // הסרטונים ממשיכים לצד שמאל מהראשון, ולכן גוללים ימינה
+  // בגרירה/החלקה, בלי חיצי בחירה.
 
   const renderVideo = ({ item }) => (
     <TouchableOpacity
@@ -302,6 +311,60 @@ export default function HomeScreen({ userName, role, permissions, participants =
         <Text style={styles.welcomeText}>{userName ? `היי ${userName} 👋` : 'ברוכים הבאים 👋'}</Text>
         {!!userName && (role === 'owner' || role === 'manager') && (
           <Text style={styles.roleBadge}>{ROLE_LABELS[role]}</Text>
+        )}
+
+        {!!userName && showNotification && showNotification.dateISO === show.dateISO && !showPast && (
+          <View style={styles.rsvpCard}>
+            <Text style={styles.rsvpTitle}>🔔 {showNotification.title}</Text>
+            <Text style={styles.rsvpText}>
+              {formatShowDate(showNotification.dateISO)}
+              {showNotification.location ? ` · ${showNotification.location}` : ''}
+            </Text>
+            <Text style={styles.rsvpQuestion}>{showNotification.question}</Text>
+            <Text style={styles.rsvpText}>סמן לאיזו מטרה אתה מגיע:</Text>
+            {RSVP_CHOICES.map((choice) => {
+              const selected = myRsvpChoice === choice.key;
+              return (
+                <TouchableOpacity
+                  key={choice.key}
+                  style={[styles.rsvpButton, selected && styles.rsvpButtonSelected]}
+                  onPress={() => onAnswerRsvp && onAnswerRsvp(choice.key)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={choice.label}
+                >
+                  <MaterialCommunityIcons
+                    name={selected ? 'radiobox-marked' : 'radiobox-blank'}
+                    size={24}
+                    color={selected ? '#FFF' : '#D32F2F'}
+                  />
+                  <Text style={[styles.rsvpButtonText, selected && styles.rsvpButtonTextSelected]}>
+                    {choice.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+            {!!myRsvpChoice && (
+              <Text style={styles.rsvpSaved}>התשובה נשמרה ✓ אפשר לשנות בכל רגע.</Text>
+            )}
+            {(role === 'owner' || role === 'manager') && rsvpSummary && (
+              <View style={styles.rsvpSummaryBox}>
+                <Text style={styles.rsvpSummaryTitle}>אישורי הגעה עד כה</Text>
+                <Text style={styles.rsvpText}>
+                  🎤 מקריאי שירה ({rsvpSummary.reader.length}):
+                  {rsvpSummary.reader.length ? ` ${rsvpSummary.reader.join(', ')}` : ' עדיין אין'}
+                </Text>
+                <Text style={styles.rsvpText}>
+                  🎧 קהל ({rsvpSummary.audience.length}):
+                  {rsvpSummary.audience.length ? ` ${rsvpSummary.audience.join(', ')}` : ' עדיין אין'}
+                </Text>
+                <Text style={styles.rsvpText}>
+                  לא מגיעים ({rsvpSummary['not-coming'].length}):
+                  {rsvpSummary['not-coming'].length ? ` ${rsvpSummary['not-coming'].join(', ')}` : ' עדיין אין'}
+                </Text>
+              </View>
+            )}
+          </View>
         )}
 
         <View style={styles.logoContainer}>
@@ -415,6 +478,7 @@ export default function HomeScreen({ userName, role, permissions, participants =
             renderItem={renderVideo}
             keyExtractor={(item) => item.id}
             horizontal
+            inverted
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.videoScrollContainer}
             snapToInterval={cardWidth + 15}
@@ -426,7 +490,7 @@ export default function HomeScreen({ userName, role, permissions, participants =
             }
           />
           {videos.length > 1 && (
-            <Text style={styles.videoHint}>👈 גללו שמאלה לעוד סרטונים</Text>
+            <Text style={styles.videoHint}>👉 גללו ימינה לעוד סרטונים</Text>
           )}
         </View>
 
@@ -682,6 +746,26 @@ const styles = StyleSheet.create({
   performanceCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFF', padding: 15, borderRadius: 15, marginBottom: 15, elevation: 2 },
   avatarCircle: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#1A1A1A', justifyContent: 'center', alignItems: 'center', marginLeft: 15 },
   avatarPhoto: { width: 50, height: 50, borderRadius: 25, marginLeft: 15, backgroundColor: '#EEE' },
+  rsvpCard: {
+    backgroundColor: '#FFF3E0', borderWidth: 1.5, borderColor: '#D32F2F',
+    borderRadius: 16, padding: 16, marginBottom: 18,
+  },
+  rsvpTitle: { fontSize: 19, fontWeight: '900', color: '#1A1A1A', textAlign: 'right' },
+  rsvpQuestion: { fontSize: 21, fontWeight: '900', color: '#D32F2F', textAlign: 'right', marginTop: 8 },
+  rsvpText: { fontSize: 15.5, color: '#333', textAlign: 'right', lineHeight: 22, marginTop: 4 },
+  rsvpButton: {
+    flexDirection: 'row-reverse', alignItems: 'center', gap: 8,
+    backgroundColor: '#FFF', borderWidth: 1.5, borderColor: '#D32F2F',
+    borderRadius: 12, paddingVertical: 12, paddingHorizontal: 14, marginTop: 10,
+  },
+  rsvpButtonSelected: { backgroundColor: '#D32F2F' },
+  rsvpButtonText: { fontSize: 16.5, fontWeight: '800', color: '#1A1A1A', textAlign: 'right', flex: 1 },
+  rsvpButtonTextSelected: { color: '#FFF' },
+  rsvpSaved: { fontSize: 14.5, fontWeight: '700', color: '#2E7D32', textAlign: 'right', marginTop: 10 },
+  rsvpSummaryBox: {
+    backgroundColor: '#FFF', borderRadius: 12, padding: 12, marginTop: 14,
+  },
+  rsvpSummaryTitle: { fontSize: 16, fontWeight: '900', color: '#1A1A1A', textAlign: 'right', marginBottom: 4 },
   lineupEmpty: { fontSize: 16, color: '#666', textAlign: 'right', lineHeight: 23, marginBottom: 20 },
   performanceInfo: { flex: 1, alignItems: 'flex-end', marginRight: 10 },
   performanceName: { fontSize: 18, fontWeight: 'bold', color: '#1A1A1A', textAlign: 'right' },

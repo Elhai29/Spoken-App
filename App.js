@@ -13,7 +13,14 @@ import ContactScreen from './ContactScreen';
 import AuthScreen from './AuthScreen';
 import PermissionsScreen from './PermissionsScreen';
 import { roleForUser, can, permissionsForUser, validateAddManager, validateRemoveManager, validateSetPersonPermissions } from './lib/permissions';
-import { loadManagers, saveManagers, loadParticipants, saveParticipants } from './lib/store';
+import { loadManagers, saveManagers, loadParticipants, saveParticipants, loadShowNotification, saveShowNotification, loadRsvps, saveRsvps } from './lib/store';
+import { createShowNotification, answerRsvp, myRsvp, summarizeRsvps } from './lib/notifications';
+import { registerServiceWorker, showLocalNotification, subscribeToPush } from './lib/push';
+import {
+  apiEnabled, fetchState, putShow, putParticipants, putManagers,
+  postRsvp, uploadMyMedia,
+} from './lib/api';
+import { formatShowDate } from './lib/show';
 import { applyOwnParticipantPatch, resetForNewShow } from './lib/participants';
 import { OWNER_USERNAME } from './data';
 
@@ -25,6 +32,8 @@ export default function App() {
   const [userName, setUserName] = useState(null);
   const [managers, setManagers] = useState({});
   const [participants, setParticipants] = useState([]);
+  const [showNotification, setShowNotification] = useState(null);
+  const [rsvps, setRsvps] = useState({});
 
   useEffect(() => {
     AsyncStorage.getItem(SESSION_KEY)
@@ -37,11 +46,48 @@ export default function App() {
   useEffect(() => {
     loadManagers().then(setManagers).catch(() => {});
     loadParticipants().then(setParticipants).catch(() => {});
+    loadShowNotification().then(setShowNotification).catch(() => {});
+    loadRsvps().then(setRsvps).catch(() => {});
+    registerServiceWorker().catch(() => {});
+    if (apiEnabled()) refreshFromServer().catch(() => {});
   }, []);
 
-  const role = roleForUser(userName, managers);
+  // טעינת מצב מהשרת: מופע, משתתפים, התראה, אישורי הגעה והרשאות.
+  const [serverShow, setServerShow] = useState(null);
+  const [serverMe, setServerMe] = useState(null);
+  const refreshFromServer = async () => {
+    const state = await fetchState();
+    if (state.show) setServerShow(state.show);
+    if (Array.isArray(state.participants)) setParticipants(state.participants);
+    if (state.notification) setShowNotification(state.notification);
+    if (state.me) setServerMe(state.me);
+    if (state.managers) setManagers(state.managers);
+    if (state.notification && state.myRsvp && userName) {
+      setRsvps((prev) => ({
+        ...prev,
+        [state.notification.id]: {
+          ...(prev[state.notification.id] || {}),
+          [userName]: { choice: state.myRsvp },
+        },
+      }));
+    }
+    if (state.notification && state.rsvpSummary) {
+      const seeded = {};
+      Object.entries(state.rsvpSummary).forEach(([choice, names]) => {
+        (names || []).forEach((name) => { seeded[name] = { choice }; });
+      });
+      setRsvps((prev) => ({ ...prev, [state.notification.id]: seeded }));
+    }
+    return state;
+  };
+
+  const role = serverMe && serverMe.username === userName
+    ? serverMe.role
+    : roleForUser(userName, managers);
   const isOwner = role === 'owner';
-  const myPermissions = permissionsForUser(userName, managers);
+  const myPermissions = serverMe && serverMe.username === userName && serverMe.permissions
+    ? serverMe.permissions
+    : permissionsForUser(userName, managers);
   const canEdit = can(role, 'editParticipants', myPermissions);
 
   // מינוי/הסרת מנהלים: נאכף כאן בלוגיקה, לא רק בהסתרת מסך.
@@ -50,6 +96,7 @@ export default function App() {
     if (!result.ok) return result;
     setManagers(result.managers);
     await saveManagers(result.managers);
+    if (apiEnabled()) { try { await putManagers(result.managers); } catch (e) {} }
     return result;
   };
   const removeManager = async (username) => {
@@ -57,6 +104,7 @@ export default function App() {
     if (!result.ok) return result;
     setManagers(result.managers);
     await saveManagers(result.managers);
+    if (apiEnabled()) { try { await putManagers(result.managers); } catch (e) {} }
     return result;
   };
 
@@ -65,6 +113,7 @@ export default function App() {
     if (!result.ok) return result;
     setManagers(result.managers);
     await saveManagers(result.managers);
+    if (apiEnabled()) { try { await putManagers(result.managers); } catch (e) {} }
     return result;
   };
 
@@ -72,12 +121,28 @@ export default function App() {
     if (!can(role, 'editParticipants', myPermissions)) return false;
     setParticipants(next);
     await saveParticipants(next);
+    if (apiEnabled()) {
+      try { await putParticipants(next); await refreshFromServer(); } catch (e) {}
+    }
     return true;
   };
 
   // כל משתתף יכול לעדכן תמונת פרופיל וסרטונים של עצמו בלבד,
   // גם בלי הרשאות מנהל. האכיפה כאן בלוגיקה, לא רק בממשק.
   const updateOwnParticipant = async (participantId, patch) => {
+    if (apiEnabled()) {
+      try {
+        if (patch && patch.photoUri) {
+          await uploadMyMedia('photo', patch.photoUri);
+        } else if (patch && Array.isArray(patch.videos) && patch.videos[0] && patch.videos[0].url) {
+          await uploadMyMedia('video', patch.videos[0].url, patch.videos[0].title);
+        }
+        await refreshFromServer();
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
     const result = applyOwnParticipantPatch(participants, userName, participantId, patch);
     if (!result.ok) return false;
     setParticipants(result.participants);
@@ -87,11 +152,37 @@ export default function App() {
 
   // מועד מופע חדש: הבית מתנקה, המשתתפים והסרטונים נשארים
   // בלשונית המשתתפים עד שמסמנים ליינאפ חדש.
-  const handleNewShowDate = async (localVideos) => {
+  const handleNewShowDate = async (localVideos, updatedShow) => {
     if (!can(role, 'editShow', myPermissions)) return false;
     const next = resetForNewShow(participants, localVideos, OWNER_USERNAME);
     setParticipants(next);
     await saveParticipants(next);
+    if (apiEnabled() && updatedShow) {
+      // השרת מאפס ליינאפ, יוצר התראה ושולח פוש לכל הנרשמים.
+      try { await putShow(updatedShow); } catch (e) {}
+    }
+    // התראה לכל הנרשמים: האם אתה בעניין להגיע? קהל או מקריא שירה.
+    if (updatedShow && updatedShow.dateISO) {
+      const notification = createShowNotification(updatedShow);
+      setShowNotification(notification);
+      await saveShowNotification(notification);
+      await showLocalNotification(
+        notification.title,
+        `${formatShowDate(updatedShow.dateISO)} · ${updatedShow.location || ''}\n${notification.question} סמן באפליקציה: קהל או מקריא שירה.`
+      );
+    }
+    return true;
+  };
+
+  const handleAnswerRsvp = async (choice) => {
+    if (!showNotification || !userName) return false;
+    const result = answerRsvp(rsvps, showNotification.id, userName, choice);
+    if (!result.ok) return false;
+    setRsvps(result.rsvps);
+    await saveRsvps(result.rsvps);
+    if (apiEnabled()) {
+      try { await postRsvp(choice); await refreshFromServer(); } catch (e) {}
+    }
     return true;
   };
 
@@ -130,7 +221,20 @@ export default function App() {
               ),
             }}
           >
-            {() => <HomeScreen userName={userName} role={role} permissions={myPermissions} participants={participants} onNewShowDate={handleNewShowDate} />}
+            {() => (
+              <HomeScreen
+                userName={userName}
+                role={role}
+                permissions={myPermissions}
+                participants={participants}
+                onNewShowDate={handleNewShowDate}
+                showNotification={showNotification}
+                myRsvpChoice={showNotification ? myRsvp(rsvps, showNotification.id, userName) : null}
+                rsvpSummary={showNotification ? summarizeRsvps(rsvps, showNotification.id) : null}
+                onAnswerRsvp={handleAnswerRsvp}
+                serverShow={serverShow}
+              />
+            )}
           </Drawer.Screen>
 
           <Drawer.Screen
@@ -183,7 +287,7 @@ export default function App() {
               <AuthScreen
                 userName={userName}
                 role={role}
-                onLogin={setUserName}
+                onLogin={(name) => { setUserName(name); if (apiEnabled()) { refreshFromServer().catch(() => {}); subscribeToPush().catch(() => {}); } }}
                 onLogout={() => setUserName(null)}
               />
             )}

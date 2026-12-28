@@ -6,6 +6,8 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import MessageModal from './components/MessageModal';
 import { ROLE_LABELS, OWNER_USERNAME } from './lib/permissions';
+import { notificationsSupported, notificationPermission, requestNotificationPermission, subscribeToPush } from './lib/push';
+import { apiEnabled, apiRegister, apiLogin, setToken } from './lib/api';
 
 // התחברות מקומית במכשיר בלבד (שלב ביניים עד שיוקם שרת).
 // הסיסמה לא נשמרת כטקסט גלוי אלא כ-hash פשוט, אבל זו לא אבטחה
@@ -40,6 +42,7 @@ export default function AuthScreen({ userName, role, onLogin, onLogout }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
+  const [pushPermission, setPushPermission] = useState(() => notificationPermission());
 
   const handleAuth = async () => {
     const name = username.trim();
@@ -54,6 +57,22 @@ export default function AuthScreen({ userName, role, onLogin, onLogout }) {
     setError('');
     setBusy(true);
     try {
+      if (apiEnabled()) {
+        // חשבון אמיתי בשרת Cloudflare, מסונכרן בין מכשירים.
+        if (isRegistering && password !== confirmPassword) {
+          setError('הסיסמאות אינן תואמות');
+          return;
+        }
+        if (isRegistering) await apiRegister(name, password);
+        else await apiLogin(name, password);
+        await AsyncStorage.setItem(SESSION_KEY, name);
+        onLogin(name);
+        subscribeToPush().catch(() => {});
+        if (isRegistering) {
+          setMessage({ title: 'ברוכים הבאים ל-SPOKEN 🎤', body: `נרשמת בהצלחה כ${name}. מעכשיו תקבל הודעה כשנקבע מועד מופע חדש.` });
+        }
+        return;
+      }
       const users = await loadUsers();
       if (isRegistering) {
         if (password !== confirmPassword) {
@@ -79,7 +98,7 @@ export default function AuthScreen({ userName, role, onLogin, onLogout }) {
         onLogin(name);
       }
     } catch (e) {
-      setError('משהו השתבש. נסו שוב.');
+      setError(e && e.message ? e.message : 'משהו השתבש. נסו שוב.');
     } finally {
       setBusy(false);
     }
@@ -88,6 +107,7 @@ export default function AuthScreen({ userName, role, onLogin, onLogout }) {
   const handleLogout = async () => {
     try {
       await AsyncStorage.removeItem(SESSION_KEY);
+      await setToken(null);
     } catch (e) {}
     onLogout();
   };
@@ -112,8 +132,33 @@ export default function AuthScreen({ userName, role, onLogin, onLogout }) {
             </Text>
           )}
           <Text style={styles.noteText}>
-            החשבון שמור במכשיר הזה בלבד בשלב זה. בהמשך תהיה התחברות מסונכרנת בין מכשירים.
+            {apiEnabled() ? 'החשבון מסונכרן בשרת Cloudflare בין כל המכשירים.' : 'החשבון שמור במכשיר הזה בלבד בשלב זה. בהמשך תהיה התחברות מסונכרנת בין מכשירים.'}
           </Text>
+          {notificationsSupported() && (
+            <>
+              <Text style={styles.noteText}>
+                התראות מועד חדש: כשנקבע מופע חדש תקבל הודעה עם השאלה
+                ״האם אתה בעניין להגיע?״ ותסמן קהל או מקריא שירה.
+              </Text>
+              <TouchableOpacity
+                style={[styles.button, styles.pushButton]}
+                disabled={pushPermission === 'granted'}
+                onPress={async () => {
+                  const result = await requestNotificationPermission();
+                  setPushPermission(result);
+                  setMessage(result === 'granted'
+                    ? { title: 'ההתראות הופעלו 🔔', body: 'מעכשיו תקבל הודעה במכשיר הזה כשנקבע מועד מופע חדש.' }
+                    : { title: 'ההתראות לא הופעלו', body: 'אפשר לאשר התראות בהגדרות הדפדפן. בכל מקרה, ההודעה תחכה לך במסך הבית כשתתחבר.' });
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="הפעלת התראות מועד חדש"
+              >
+                <Text style={styles.buttonText}>
+                  {pushPermission === 'granted' ? 'התראות מופעלות 🔔' : 'הפעל התראות מועד חדש 🔔'}
+                </Text>
+              </TouchableOpacity>
+            </>
+          )}
           <TouchableOpacity
             style={styles.button}
             onPress={handleLogout}
@@ -229,6 +274,7 @@ const styles = StyleSheet.create({
   errorText: { color: '#D32F2F', marginBottom: 14, fontWeight: 'bold', textAlign: 'right' },
   button: { backgroundColor: '#D32F2F', padding: 17, borderRadius: 12, alignItems: 'center' },
   buttonDisabled: { opacity: 0.55 },
+  pushButton: { backgroundColor: '#1A1A1A', marginBottom: 12 },
   buttonText: { color: '#FFF', fontSize: 18, fontWeight: 'bold' },
   toggleText: { marginTop: 20, color: '#555', fontWeight: '600', textAlign: 'center', fontSize: 16 },
 });

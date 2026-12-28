@@ -7,6 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CONTACT } from './data';
 import MessageModal from './components/MessageModal';
+import { apiEnabled, postAudition } from './lib/api';
 
 const AUDITIONS_KEY = 'spoken-auditions';
 
@@ -40,6 +41,22 @@ export default function ContactScreen() {
       about: about.trim(),
       sentAt: new Date().toISOString(),
     };
+
+    // שרת מחובר: האודישן נשלח ישירות לשרת Cloudflare.
+    if (apiEnabled()) {
+      try {
+        await postAudition(entry);
+        setMessage({
+          title: 'האודישן נשלח 🎤',
+          body: 'הפרטים הגיעו אלינו. נחזור אליך אם זה מתאים למופע הבא.',
+        });
+        setName(''); setPhone(''); setStyle(''); setAbout('');
+        return;
+      } catch (e) {
+        setError(e && e.message ? e.message : 'שליחת האודישן נכשלה. נסו שוב.');
+        return;
+      }
+    }
 
     // אם הוגדר מייל אמיתי ב-data.js — פותחים את אפליקציית המייל מוכנה לשליחה.
     if (CONTACT.email) {
