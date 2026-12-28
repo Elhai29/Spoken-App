@@ -87,3 +87,20 @@ npm run export:web # בניית ווב לפריסה (dist/)
 ראו **[PUBLISHING.md](PUBLISHING.md)** — תוכנית ההוצאה לאור בשלבים:
 ווב/PWA תחילה, אחר כך שרת ומשתמשים אמיתיים, ולבסוף חנויות
 Google Play ו־App Store דרך EAS (`eas.json` כבר מוכן).
+
+## הוספה למסך הבית (אייפון / אנדרואיד)
+
+האתר מוכן להוספה למסך הבית עם הלוגו של SPOKEN IL כאייקון:
+
+- **אייפון:** פותחים את האתר ב־**Safari** ← כפתור **שיתוף** ←
+  **הוספה למסך הבית**. האייקון הוא הלוגו (`apple-touch-icon`
+  180×180, ב־`public/icons/`), והשם מתחתיו: **SPOKEN IL**.
+  אם כבר נוסף קיצור קודם עם אייקון אחר, צריך למחוק אותו
+  ולהוסיף מחדש כדי שהאייקון יתעדכן.
+- **אנדרואיד/דסקטופ:** `public/manifest.webmanifest` עם אייקוני
+  192/512 (כולל maskable) מהלוגו, שם SPOKEN IL ותצוגת standalone.
+
+טכנית: קבצי `public/` מועתקים ל־`dist/` ב־`expo export`, והסקריפט
+`scripts/inject-pwa-head.mjs` (רץ אוטומטית ב־`npm run export:web`)
+מזריק ל־`dist/index.html` את תגיות ה־apple-touch-icon, ה־meta
+של אפל וה־manifest.

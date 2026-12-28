@@ -54,9 +54,9 @@
       "dir": "rtl",
       "favicon": "./assets/images/favicon.png",
       "lang": "he",
-      "name": "spoken IL",
+      "name": "SPOKEN IL",
       "output": "single",
-      "shortName": "spoken IL",
+      "shortName": "SPOKEN IL",
       "themeColor": "#0A0A12"
     }
   }
