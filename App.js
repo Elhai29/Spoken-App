@@ -14,6 +14,7 @@ import AuthScreen from './AuthScreen';
 import PermissionsScreen from './PermissionsScreen';
 import { roleForUser, can, permissionsForUser, validateAddManager, validateRemoveManager, validateSetPersonPermissions } from './lib/permissions';
 import { loadManagers, saveManagers, loadParticipants, saveParticipants } from './lib/store';
+import { applyOwnParticipantPatch } from './lib/participants';
 
 const Drawer = createDrawerNavigator();
 const SESSION_KEY = 'spoken-session-user';
@@ -73,6 +74,16 @@ export default function App() {
     return true;
   };
 
+  // כל משתתף יכול לעדכן תמונת פרופיל וסרטונים של עצמו בלבד,
+  // גם בלי הרשאות מנהל. האכיפה כאן בלוגיקה, לא רק בממשק.
+  const updateOwnParticipant = async (participantId, patch) => {
+    const result = applyOwnParticipantPatch(participants, userName, participantId, patch);
+    if (!result.ok) return false;
+    setParticipants(result.participants);
+    await saveParticipants(result.participants);
+    return true;
+  };
+
   return (
     <SafeAreaProvider>
       <NavigationContainer>
@@ -123,6 +134,8 @@ export default function App() {
             {() => (
               <ParticipantsScreen
                 participants={participants}
+                userName={userName}
+                onUpdateOwnParticipant={updateOwnParticipant}
                 canEdit={canEdit}
                 canDelete={can(role, 'deleteContent')}
                 onUpdateParticipants={updateParticipants}

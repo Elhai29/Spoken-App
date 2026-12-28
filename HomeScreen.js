@@ -14,6 +14,7 @@ import { can, ROLE_LABELS } from './lib/permissions';
 import { loadShow, saveShow, loadLocalVideos, saveLocalVideos } from './lib/store';
 import { countdownText, formatShowDate, isShowPast, validateShowInput, showDateToInputs } from './lib/show';
 import MessageModal from './components/MessageModal';
+import { nextShowParticipants } from './lib/participants';
 
 const { width } = Dimensions.get('window');
 const cardWidth = Math.min(width * 0.45, 220);
@@ -65,6 +66,9 @@ export default function HomeScreen({ userName, role, permissions, participants =
     );
     return [...localVideos, ...fromParticipants];
   }, [localVideos, participants]);
+
+  // מסך הבית מציג רק את מי שסומן למופע הקרוב, לא את כל המשתתפים.
+  const lineup = useMemo(() => nextShowParticipants(participants), [participants]);
 
   const openEditShow = () => {
     if (!canEditShow) {
@@ -432,11 +436,23 @@ export default function HomeScreen({ userName, role, permissions, participants =
         </View>
 
         <Text style={styles.sectionTitle}>משתתפי המופע הקרוב 🎤</Text>
-        {participants.map((item) => (
+        {lineup.length === 0 ? (
+          <Text style={styles.lineupEmpty}>
+            רשימת המשתתפים למופע הקרוב תפורסם בקרוב.
+          </Text>
+        ) : lineup.map((item) => (
           <View key={item.id} style={styles.performanceCard}>
-            <View style={styles.avatarCircle}>
-              <MaterialCommunityIcons name="account-music" size={28} color="#FFF" />
-            </View>
+            {item.photoUri ? (
+              <Image
+                source={{ uri: item.photoUri }}
+                style={styles.avatarPhoto}
+                accessibilityLabel={`תמונת הפרופיל של ${item.name}`}
+              />
+            ) : (
+              <View style={styles.avatarCircle}>
+                <MaterialCommunityIcons name="account-music" size={28} color="#FFF" />
+              </View>
+            )}
             <View style={styles.performanceInfo}>
               <Text style={styles.performanceName}>{item.name}</Text>
               <Text style={styles.performanceStyle}>{item.style}</Text>
@@ -678,6 +694,8 @@ const styles = StyleSheet.create({
   videoStyleText: { fontSize: 14, color: '#666', textAlign: 'right', marginTop: 2 },
   performanceCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFF', padding: 15, borderRadius: 15, marginBottom: 15, elevation: 2 },
   avatarCircle: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#1A1A1A', justifyContent: 'center', alignItems: 'center', marginLeft: 15 },
+  avatarPhoto: { width: 50, height: 50, borderRadius: 25, marginLeft: 15, backgroundColor: '#EEE' },
+  lineupEmpty: { fontSize: 16, color: '#666', textAlign: 'right', lineHeight: 23, marginBottom: 20 },
   performanceInfo: { flex: 1, alignItems: 'flex-end', marginRight: 10 },
   performanceName: { fontSize: 18, fontWeight: 'bold', color: '#1A1A1A', textAlign: 'right' },
   performanceStyle: { fontSize: 14, color: '#666', textAlign: 'right', marginTop: 4 },

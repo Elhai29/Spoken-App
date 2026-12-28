@@ -36,18 +36,28 @@ export const CONTACT = {
   phone: '',
 };
 
-// המשתתפים והביצועים שלהם. url: null = הסרטון עוד לא עלה,
-// והאפליקציה תציג "הסרטון יעלה בקרוב" במקום נגן שבור.
+// המשתתפים והביצועים שלהם. לכל משתתף יש שם משתמש (username)
+// שבעזרתו הוא מתחבר ומעדכן תמונת פרופיל (photoUri) וסרטונים
+// משלו. inNextShow קובע מי מופיע במסך הבית כמשתתפי המופע
+// הקרוב — זו רשימה נפרדת, לא העתק של כל המשתתפים.
+// url: null = הסרטון עוד לא עלה, והאפליקציה תציג
+// "הסרטון יעלה בקרוב" במקום נגן שבור.
 export const PARTICIPANTS = [
   {
     id: '1',
     name: 'אלחי',
+    username: 'אלחי',
+    photoUri: null,
+    inNextShow: true,
     style: 'שירה מדוברת וקטעי מעבר',
     videos: [{ id: 'v1', title: 'מילים ברוח', url: null }],
   },
   {
     id: '2',
     name: 'דנה',
+    username: 'דנה',
+    photoUri: null,
+    inNextShow: true,
     style: 'ספוקן וורד נוקב',
     videos: [
       { id: 'v2', title: 'שירת רחוב', url: null },
@@ -57,12 +67,18 @@ export const PARTICIPANTS = [
   {
     id: '3',
     name: 'יוסי',
+    username: 'יוסי',
+    photoUri: null,
+    inNextShow: false,
     style: 'ראפ',
     videos: [],
   },
   {
     id: '4',
     name: 'מיכל',
+    username: 'מיכל',
+    photoUri: null,
+    inNextShow: false,
     style: 'פופ אקוסטי',
     videos: [],
   },
