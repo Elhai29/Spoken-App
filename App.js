@@ -11,7 +11,9 @@ import HomeScreen from './HomeScreen';
 import ParticipantsScreen from './ParticipantsScreen';
 import ContactScreen from './ContactScreen';
 import AuthScreen from './AuthScreen';
-import { ADMIN_USERNAME } from './data';
+import PermissionsScreen from './PermissionsScreen';
+import { roleForUser, can, permissionsForUser, validateAddManager, validateRemoveManager, validateSetPersonPermissions } from './lib/permissions';
+import { loadManagers, saveManagers, loadParticipants, saveParticipants } from './lib/store';
 
 const Drawer = createDrawerNavigator();
 const SESSION_KEY = 'spoken-session-user';
@@ -19,6 +21,8 @@ const SESSION_KEY = 'spoken-session-user';
 export default function App() {
   // ברירת המחדל היא אורח: צופים בלי חשבון, ופעולות עריכה מוסתרות.
   const [userName, setUserName] = useState(null);
+  const [managers, setManagers] = useState({});
+  const [participants, setParticipants] = useState([]);
 
   useEffect(() => {
     AsyncStorage.getItem(SESSION_KEY)
@@ -28,7 +32,46 @@ export default function App() {
       .catch(() => {});
   }, []);
 
-  const isAdmin = userName === ADMIN_USERNAME;
+  useEffect(() => {
+    loadManagers().then(setManagers).catch(() => {});
+    loadParticipants().then(setParticipants).catch(() => {});
+  }, []);
+
+  const role = roleForUser(userName, managers);
+  const isOwner = role === 'owner';
+  const myPermissions = permissionsForUser(userName, managers);
+  const canEdit = can(role, 'editParticipants', myPermissions);
+
+  // מינוי/הסרת מנהלים: נאכף כאן בלוגיקה, לא רק בהסתרת מסך.
+  const addManager = async (username) => {
+    const result = validateAddManager(userName, managers, username);
+    if (!result.ok) return result;
+    setManagers(result.managers);
+    await saveManagers(result.managers);
+    return result;
+  };
+  const removeManager = async (username) => {
+    const result = validateRemoveManager(userName, managers, username);
+    if (!result.ok) return result;
+    setManagers(result.managers);
+    await saveManagers(result.managers);
+    return result;
+  };
+
+  const setPersonPermissions = async (username, permissions) => {
+    const result = validateSetPersonPermissions(userName, managers, username, permissions);
+    if (!result.ok) return result;
+    setManagers(result.managers);
+    await saveManagers(result.managers);
+    return result;
+  };
+
+  const updateParticipants = async (next) => {
+    if (!can(role, 'editParticipants', myPermissions)) return false;
+    setParticipants(next);
+    await saveParticipants(next);
+    return true;
+  };
 
   return (
     <SafeAreaProvider>
@@ -65,7 +108,7 @@ export default function App() {
               ),
             }}
           >
-            {() => <HomeScreen userName={userName} isAdmin={isAdmin} />}
+            {() => <HomeScreen userName={userName} role={role} permissions={myPermissions} participants={participants} />}
           </Drawer.Screen>
 
           <Drawer.Screen
@@ -77,7 +120,14 @@ export default function App() {
               ),
             }}
           >
-            {() => <ParticipantsScreen />}
+            {() => (
+              <ParticipantsScreen
+                participants={participants}
+                canEdit={canEdit}
+                canDelete={can(role, 'deleteContent')}
+                onUpdateParticipants={updateParticipants}
+              />
+            )}
           </Drawer.Screen>
 
           <Drawer.Screen
@@ -108,11 +158,33 @@ export default function App() {
             {() => (
               <AuthScreen
                 userName={userName}
+                role={role}
                 onLogin={setUserName}
                 onLogout={() => setUserName(null)}
               />
             )}
           </Drawer.Screen>
+          {isOwner && (
+            <Drawer.Screen
+              name="Permissions"
+              options={{
+                title: 'ניהול הרשאות',
+                drawerIcon: ({ color, size }) => (
+                  <MaterialCommunityIcons name="shield-crown" size={size} color={color} />
+                ),
+              }}
+            >
+              {() => (
+                <PermissionsScreen
+                  userName={userName}
+                  managers={managers}
+                  onAddManager={addManager}
+                  onRemoveManager={removeManager}
+                  onSetPersonPermissions={setPersonPermissions}
+                />
+              )}
+            </Drawer.Screen>
+          )}
         </Drawer.Navigator>
       </NavigationContainer>
     </SafeAreaProvider>

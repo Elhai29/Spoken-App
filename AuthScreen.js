@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import MessageModal from './components/MessageModal';
+import { ROLE_LABELS, OWNER_USERNAME } from './lib/permissions';
 
 // התחברות מקומית במכשיר בלבד (שלב ביניים עד שיוקם שרת).
 // הסיסמה לא נשמרת כטקסט גלוי אלא כ-hash פשוט, אבל זו לא אבטחה
@@ -31,7 +32,7 @@ async function loadUsers() {
   }
 }
 
-export default function AuthScreen({ userName, onLogin, onLogout }) {
+export default function AuthScreen({ userName, role, onLogin, onLogout }) {
   const [isRegistering, setIsRegistering] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -97,6 +98,19 @@ export default function AuthScreen({ userName, onLogin, onLogout }) {
         <View style={styles.inner}>
           <Text style={styles.title}>החשבון שלי</Text>
           <Text style={styles.loggedText}>מחובר כ{userName} 👋</Text>
+          {!!role && <Text style={styles.roleText}>{ROLE_LABELS[role] || role}</Text>}
+          {role === 'owner' && (
+            <Text style={styles.noteText}>
+              אתה מחבר האפליקציה ומנהל־העל: כל ההרשאות שלך, כולל עדכון המופע,
+              עריכת תוכן וסרטונים, ומינוי מנהלים ממסך ״ניהול הרשאות״ בתפריט.
+            </Text>
+          )}
+          {role === 'manager' && (
+            <Text style={styles.noteText}>
+              כמנהל אתה יכול לעדכן את המופע ולערוך תוכן וסרטונים.
+              מינוי מנהלים והרשאות־על נשארים אצל {OWNER_USERNAME}, מחבר האפליקציה.
+            </Text>
+          )}
           <Text style={styles.noteText}>
             החשבון שמור במכשיר הזה בלבד בשלב זה. בהמשך תהיה התחברות מסונכרנת בין מכשירים.
           </Text>
@@ -205,7 +219,8 @@ const styles = StyleSheet.create({
   inner: { padding: 25, maxWidth: 480, width: '100%', alignSelf: 'center', alignItems: 'stretch' },
   logoImage: { width: 180, height: 183, alignSelf: 'center', marginBottom: 8 },
   title: { fontSize: 32, fontWeight: '900', marginBottom: 14, color: '#1A1A1A', textAlign: 'center' },
-  loggedText: { fontSize: 20, fontWeight: '800', color: '#1A1A1A', textAlign: 'center', marginBottom: 10 },
+  loggedText: { fontSize: 20, fontWeight: '800', color: '#1A1A1A', textAlign: 'center', marginBottom: 6 },
+  roleText: { fontSize: 16, fontWeight: '900', color: '#D32F2F', textAlign: 'center', marginBottom: 12 },
   noteText: { fontSize: 15, color: '#666', textAlign: 'center', lineHeight: 22, marginBottom: 24 },
   input: {
     backgroundColor: '#FFF', padding: 16, borderRadius: 12, marginBottom: 14,

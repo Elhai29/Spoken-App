@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View, Text, StyleSheet, Dimensions, ScrollView, TouchableOpacity,
   FlatList, ActivityIndicator, Image, Modal, TextInput, Platform, Linking,
@@ -9,14 +9,21 @@ import * as Calendar from 'expo-calendar';
 import * as ImagePicker from 'expo-image-picker';
 import { Video, ResizeMode } from 'expo-av';
 
-import { APP_NAME, APP_SLOGAN, NEXT_SHOW, PARTICIPANTS } from './data';
+import { NEXT_SHOW } from './data';
+import { can, ROLE_LABELS } from './lib/permissions';
+import { loadShow, saveShow, loadLocalVideos, saveLocalVideos } from './lib/store';
 import { countdownText, formatShowDate, isShowPast, validateShowInput, showDateToInputs } from './lib/show';
 import MessageModal from './components/MessageModal';
 
 const { width } = Dimensions.get('window');
 const cardWidth = Math.min(width * 0.45, 220);
 
-export default function HomeScreen({ userName, isAdmin }) {
+export default function HomeScreen({ userName, role, permissions, participants = [] }) {
+  // העיפרון ועריכת המופע: לכל המנהלים עם הרשאת עריכת מופע, לא למשתמשים/אורחים.
+  const canEditShow = can(role, 'editShow', permissions);
+  const canEditVideos = can(role, 'editVideos', permissions);
+  const videoListRef = useRef(null);
+  const videoOffsetRef = useRef(0);
   const [show, setShow] = useState(NEXT_SHOW);
   const [timeLeft, setTimeLeft] = useState(() => countdownText(NEXT_SHOW.dateISO));
   const [localVideos, setLocalVideos] = useState([]);
@@ -25,11 +32,25 @@ export default function HomeScreen({ userName, isAdmin }) {
   const [editDate, setEditDate] = useState('');
   const [editTime, setEditTime] = useState('');
   const [editLocation, setEditLocation] = useState('');
+  const [editTitle, setEditTitle] = useState('');
+  const [editNote, setEditNote] = useState('');
+  const [editTicketsUrl, setEditTicketsUrl] = useState('');
   const [editError, setEditError] = useState('');
+  const [quickEditOpen, setQuickEditOpen] = useState(false);
+  const [quickDate, setQuickDate] = useState('');
+  const [quickTime, setQuickTime] = useState('');
+  const [quickLocation, setQuickLocation] = useState('');
+  const [quickError, setQuickError] = useState('');
   const [isPicking, setIsPicking] = useState(false);
   const [message, setMessage] = useState(null);
 
   const showPast = isShowPast(show.dateISO);
+
+  // עדכון מופע וסרטונים מקומיים נשמרים במכשיר ונטענים מחדש.
+  useEffect(() => {
+    loadShow().then(setShow).catch(() => {});
+    loadLocalVideos().then(setLocalVideos).catch(() => {});
+  }, []);
 
   // ספירה לאחור שמתעדכנת כל שנייה ומתחילה מיד (לא "מחשב זמן...").
   useEffect(() => {
@@ -39,36 +60,91 @@ export default function HomeScreen({ userName, isAdmin }) {
   }, [show.dateISO]);
 
   const videos = useMemo(() => {
-    const fromParticipants = PARTICIPANTS.flatMap((p) =>
+    const fromParticipants = participants.flatMap((p) =>
       p.videos.map((v) => ({ ...v, ownerName: p.name }))
     );
     return [...localVideos, ...fromParticipants];
-  }, [localVideos]);
+  }, [localVideos, participants]);
 
   const openEditShow = () => {
+    if (!canEditShow) {
+      setMessage({ title: 'אין הרשאה', body: 'רק מחבר האפליקציה או מנהל יכולים לעדכן את המופע.' });
+      return;
+    }
     const inputs = showDateToInputs(show.dateISO);
     setEditDate(inputs.dateStr);
     setEditTime(inputs.timeStr);
     setEditLocation(show.location);
+    setEditTitle(show.title || '');
+    setEditNote(show.note || '');
+    setEditTicketsUrl(show.ticketsUrl || '');
     setEditError('');
     setEditOpen(true);
   };
 
-  const saveEditShow = () => {
-    const result = validateShowInput(editDate, editTime, editLocation);
+  const saveEditShow = async () => {
+    if (!canEditShow) {
+      setEditError('אין לך הרשאה לעדכן את המופע.');
+      return;
+    }
+    const result = validateShowInput(editDate, editTime, editLocation, {
+      title: editTitle, note: editNote, ticketsUrl: editTicketsUrl,
+    });
     if (!result.ok) {
       setEditError(result.error);
       return;
     }
-    setShow((prev) => ({ ...prev, dateISO: result.dateISO, location: result.location }));
+    const updated = {
+      ...show, title: result.title, dateISO: result.dateISO,
+      location: result.location, note: result.note, ticketsUrl: result.ticketsUrl,
+    };
+    setShow(updated);
+    await saveShow(updated);
     setEditOpen(false);
     setMessage({
-      title: 'המופע עודכן ✅',
-      body: 'התאריך והמיקום עודכנו במסך הזה. כדי שהעדכון יופיע אצל כל המשתמשים, יש לעדכן גם את NEXT_SHOW בקובץ data.js ולפרסם גרסה חדשה (עד שיוקם שרת).',
+      title: 'המופע החדש עודכן ✅',
+      body: 'המופע נשמר ומוצג במסך הבית עם ספירה לאחור. שים לב: כרגע העדכון נשמר במכשיר הזה בלבד. כדי שיופיע אצל כל המבקרים צריך backend משותף, או לעדכן את NEXT_SHOW ב־data.js ולפרסם גרסה חדשה.',
+    });
+  };
+
+  // עריכה מהירה של מיקום וזמן מהעיפרון הקטן ליד פרטי המופע.
+  const openQuickEdit = () => {
+    if (!canEditShow) return;
+    const inputs = showDateToInputs(show.dateISO);
+    setQuickDate(inputs.dateStr);
+    setQuickTime(inputs.timeStr);
+    setQuickLocation(show.location || '');
+    setQuickError('');
+    setQuickEditOpen(true);
+  };
+
+  const saveQuickEdit = async () => {
+    if (!canEditShow) {
+      setQuickError('אין לך הרשאה לעדכן את המופע.');
+      return;
+    }
+    const result = validateShowInput(quickDate, quickTime, quickLocation, {
+      title: show.title, note: show.note, ticketsUrl: show.ticketsUrl,
+    });
+    if (!result.ok) {
+      setQuickError(result.error);
+      return;
+    }
+    const updated = { ...show, dateISO: result.dateISO, location: result.location };
+    setShow(updated);
+    await saveShow(updated);
+    setQuickEditOpen(false);
+    setMessage({
+      title: 'המיקום והזמן עודכנו ✅',
+      body: 'פרטי המופע הבא נשמרו ומוצגים במסך הבית. כרגע העדכון נשמר במכשיר הזה בלבד; לפרסום לכל המבקרים צריך backend משותף.',
     });
   };
 
   const addVideoFromGallery = async () => {
+    if (!canEditVideos) {
+      setMessage({ title: 'אין הרשאה', body: 'רק מחבר האפליקציה או מנהל יכולים להוסיף סרטונים.' });
+      return;
+    }
     try {
       const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (status !== 'granted') {
@@ -82,10 +158,14 @@ export default function HomeScreen({ userName, isAdmin }) {
         quality: 1,
       });
       if (!result.canceled && result.assets && result.assets[0]) {
-        setLocalVideos((prev) => [
-          { id: `local-${Date.now()}`, title: 'ביצוע חדש', ownerName: userName || 'אורח', url: result.assets[0].uri },
-          ...prev,
-        ]);
+        setLocalVideos((prev) => {
+          const next = [
+            { id: `local-${Date.now()}`, title: 'ביצוע חדש', ownerName: userName || 'אורח', url: result.assets[0].uri },
+            ...prev,
+          ];
+          saveLocalVideos(next);
+          return next;
+        });
         setMessage({
           title: 'הסרטון נוסף 🎬',
           body: 'הסרטון מופיע עכשיו במסך הבית במכשיר הזה. פרסום לכל המשתמשים יתאפשר כשיוקם שרת אחסון.',
@@ -154,6 +234,25 @@ export default function HomeScreen({ userName, isAdmin }) {
     }
   };
 
+  const deleteLocalVideo = (item) => {
+    if (!canEditVideos) return;
+    setLocalVideos((prev) => {
+      const next = prev.filter((v) => v.id !== item.id);
+      saveLocalVideos(next);
+      return next;
+    });
+  };
+
+  // גלילת סרטונים שמאלה: חץ שמאלה מקדם לסרטונים הבאים.
+  const scrollVideos = (direction) => {
+    const step = cardWidth + 15;
+    const next = Math.max(0, videoOffsetRef.current + direction * step);
+    videoOffsetRef.current = next;
+    if (videoListRef.current) {
+      videoListRef.current.scrollToOffset({ offset: next, animated: true });
+    }
+  };
+
   const renderVideo = ({ item }) => (
     <TouchableOpacity
       style={styles.videoCard}
@@ -172,6 +271,15 @@ export default function HomeScreen({ userName, isAdmin }) {
       <View style={styles.videoTextContainer}>
         <Text style={styles.videoName}>{item.ownerName}</Text>
         <Text style={styles.videoStyleText}>{item.title}</Text>
+        {canEditVideos && String(item.id).startsWith('local-') && (
+          <TouchableOpacity
+            onPress={() => deleteLocalVideo(item)}
+            accessibilityRole="button"
+            accessibilityLabel={`מחיקת הסרטון ${item.title}`}
+          >
+            <Text style={styles.deleteVideoText}>מחיקה</Text>
+          </TouchableOpacity>
+        )}
       </View>
     </TouchableOpacity>
   );
@@ -180,6 +288,9 @@ export default function HomeScreen({ userName, isAdmin }) {
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <Text style={styles.welcomeText}>{userName ? `היי ${userName} 👋` : 'ברוכים הבאים 👋'}</Text>
+        {!!userName && (role === 'owner' || role === 'manager') && (
+          <Text style={styles.roleBadge}>{ROLE_LABELS[role]}</Text>
+        )}
 
         <View style={styles.logoContainer}>
           <Image
@@ -191,7 +302,7 @@ export default function HomeScreen({ userName, isAdmin }) {
         </View>
 
         <View style={styles.countdownCard}>
-          {isAdmin && (
+          {canEditShow && (
             <TouchableOpacity
               style={styles.editShowButton}
               onPress={openEditShow}
@@ -208,17 +319,43 @@ export default function HomeScreen({ userName, isAdmin }) {
               <Text style={styles.soonText}>
                 אנחנו מכינים את המופע הבא. עקבו כאן לעדכון על התאריך והמיקום.
               </Text>
+              {canEditShow && (
+                <TouchableOpacity
+                  style={styles.pencilRowButton}
+                  onPress={openQuickEdit}
+                  accessibilityRole="button"
+                  accessibilityLabel="עריכת מיקום וזמן המופע הבא"
+                >
+                  <MaterialCommunityIcons name="pencil" size={18} color="#D32F2F" />
+                  <Text style={styles.pencilRowText}>עדכון מיקום וזמן המופע הבא</Text>
+                </TouchableOpacity>
+              )}
             </>
           ) : (
             <>
+              <Text style={styles.showTitle}>{show.title}</Text>
               <Text style={styles.countdownTitle}>המופע הבא מתחיל בעוד: ⌛</Text>
               <View style={styles.timerBox}>
                 <Text style={styles.timerText}>{timeLeft || 'המופע מתחיל!'}</Text>
               </View>
               <View style={styles.divider} />
-              <Text style={styles.locationText}>📍 {show.location}</Text>
-              {!!show.note && <Text style={styles.noteText}>💡 {show.note}</Text>}
-              <Text style={styles.dateText}>📅 {formatShowDate(show.dateISO)}</Text>
+              <View style={styles.showMetaRow}>
+                <View style={styles.showMetaText}>
+                  <Text style={styles.locationText}>📍 {show.location}</Text>
+                  {!!show.note && <Text style={styles.noteText}>💡 {show.note}</Text>}
+                  <Text style={styles.dateText}>📅 {formatShowDate(show.dateISO)}</Text>
+                </View>
+                {canEditShow && (
+                  <TouchableOpacity
+                    style={styles.pencilButton}
+                    onPress={openQuickEdit}
+                    accessibilityRole="button"
+                    accessibilityLabel="עריכת מיקום וזמן המופע הבא"
+                  >
+                    <MaterialCommunityIcons name="pencil" size={18} color="#D32F2F" />
+                  </TouchableOpacity>
+                )}
+              </View>
               <TouchableOpacity
                 style={styles.calendarButton}
                 onPress={addToCalendar}
@@ -243,7 +380,7 @@ export default function HomeScreen({ userName, isAdmin }) {
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>ביצועים מהמופע האחרון 🎬</Text>
-          {isAdmin && (
+          {canEditVideos && (
             <TouchableOpacity
               style={styles.addVideoButton}
               onPress={addVideoFromGallery}
@@ -260,19 +397,42 @@ export default function HomeScreen({ userName, isAdmin }) {
           )}
         </View>
 
-        <FlatList
-          data={videos}
-          renderItem={renderVideo}
-          keyExtractor={(item) => item.id}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.videoScrollContainer}
-          style={{ marginBottom: 20 }}
-          ListEmptyComponent={<Text style={styles.emptyText}>עדיין אין ביצועים להצגה.</Text>}
-        />
+        <View style={styles.videoScrollWrap}>
+          <FlatList
+            ref={videoListRef}
+            data={videos}
+            renderItem={renderVideo}
+            keyExtractor={(item) => item.id}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.videoScrollContainer}
+            onScroll={(e) => { videoOffsetRef.current = e.nativeEvent.contentOffset.x; }}
+            scrollEventThrottle={16}
+            ListEmptyComponent={<Text style={styles.emptyText}>עדיין אין ביצועים להצגה.</Text>}
+          />
+          <View style={styles.videoNavRow}>
+            <TouchableOpacity
+              style={styles.videoArrow}
+              onPress={() => scrollVideos(1)}
+              accessibilityRole="button"
+              accessibilityLabel="גלילת סרטונים שמאלה, לסרטונים הבאים"
+            >
+              <MaterialCommunityIcons name="chevron-left" size={28} color="#FFF" />
+            </TouchableOpacity>
+            <Text style={styles.videoHint}>גללו שמאלה לעוד סרטונים</Text>
+            <TouchableOpacity
+              style={styles.videoArrow}
+              onPress={() => scrollVideos(-1)}
+              accessibilityRole="button"
+              accessibilityLabel="חזרה לסרטונים הקודמים"
+            >
+              <MaterialCommunityIcons name="chevron-right" size={28} color="#FFF" />
+            </TouchableOpacity>
+          </View>
+        </View>
 
         <Text style={styles.sectionTitle}>משתתפי המופע הקרוב 🎤</Text>
-        {PARTICIPANTS.map((item) => (
+        {participants.map((item) => (
           <View key={item.id} style={styles.performanceCard}>
             <View style={styles.avatarCircle}>
               <MaterialCommunityIcons name="account-music" size={28} color="#FFF" />
@@ -322,7 +482,16 @@ export default function HomeScreen({ userName, isAdmin }) {
       <Modal visible={editOpen} transparent animationType="fade" onRequestClose={() => setEditOpen(false)}>
         <View style={styles.veil}>
           <View style={styles.editCard}>
-            <Text style={styles.editTitle}>עריכת המופע הבא</Text>
+            <Text style={styles.editTitle}>עדכון המופע החדש</Text>
+            <Text style={styles.fieldLabel}>כותרת המופע</Text>
+            <TextInput
+              style={styles.input}
+              value={editTitle}
+              onChangeText={setEditTitle}
+              placeholder="מופע SPOKEN"
+              placeholderTextColor="#999"
+              accessibilityLabel="כותרת המופע"
+            />
             <Text style={styles.fieldLabel}>תאריך (DD/MM/YYYY)</Text>
             <TextInput
               style={styles.input}
@@ -352,11 +521,76 @@ export default function HomeScreen({ userName, isAdmin }) {
               placeholderTextColor="#999"
               accessibilityLabel="מיקום המופע"
             />
+            <Text style={styles.fieldLabel}>תיאור / הערה</Text>
+            <TextInput
+              style={styles.input}
+              value={editNote}
+              onChangeText={setEditNote}
+              placeholder="פרטים נוספים על המופע"
+              placeholderTextColor="#999"
+              accessibilityLabel="תיאור המופע"
+            />
+            <Text style={styles.fieldLabel}>קישור לכרטיסים (לא חובה)</Text>
+            <TextInput
+              style={[styles.input, styles.ltrInput]}
+              value={editTicketsUrl}
+              onChangeText={setEditTicketsUrl}
+              placeholder="https://…"
+              placeholderTextColor="#999"
+              autoCapitalize="none"
+              autoCorrect={false}
+              accessibilityLabel="קישור לכרטיסים"
+            />
             {!!editError && <Text style={styles.errorText}>{editError}</Text>}
             <TouchableOpacity style={styles.saveButton} onPress={saveEditShow} accessibilityRole="button">
               <Text style={styles.saveButtonText}>שמירה</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.cancelButton} onPress={() => setEditOpen(false)} accessibilityRole="button">
+              <Text style={styles.cancelButtonText}>ביטול</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* עריכה מהירה: מיקום וזמן בלבד (מנהל־על/מנהל) */}
+      <Modal visible={quickEditOpen} transparent animationType="fade" onRequestClose={() => setQuickEditOpen(false)}>
+        <View style={styles.veil}>
+          <View style={styles.editCard}>
+            <Text style={styles.editTitle}>עריכת מיקום וזמן המופע הבא</Text>
+            <Text style={styles.fieldLabel}>מיקום</Text>
+            <TextInput
+              style={styles.input}
+              value={quickLocation}
+              onChangeText={setQuickLocation}
+              placeholder="מועדון הופעות, תל אביב"
+              placeholderTextColor="#999"
+              accessibilityLabel="מיקום המופע הבא"
+            />
+            <Text style={styles.fieldLabel}>תאריך (DD/MM/YYYY)</Text>
+            <TextInput
+              style={styles.input}
+              value={quickDate}
+              onChangeText={setQuickDate}
+              placeholder="18/06/2026"
+              placeholderTextColor="#999"
+              keyboardType="numbers-and-punctuation"
+              accessibilityLabel="תאריך המופע הבא"
+            />
+            <Text style={styles.fieldLabel}>שעה (HH:MM)</Text>
+            <TextInput
+              style={styles.input}
+              value={quickTime}
+              onChangeText={setQuickTime}
+              placeholder="20:30"
+              placeholderTextColor="#999"
+              keyboardType="numbers-and-punctuation"
+              accessibilityLabel="שעת המופע הבא"
+            />
+            {!!quickError && <Text style={styles.errorText}>{quickError}</Text>}
+            <TouchableOpacity style={styles.saveButton} onPress={saveQuickEdit} accessibilityRole="button">
+              <Text style={styles.saveButtonText}>שמירה</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.cancelButton} onPress={() => setQuickEditOpen(false)} accessibilityRole="button">
               <Text style={styles.cancelButtonText}>ביטול</Text>
             </TouchableOpacity>
           </View>
@@ -393,6 +627,17 @@ const styles = StyleSheet.create({
   timerText: { color: '#FFF', fontSize: 22, fontWeight: 'bold', letterSpacing: 1 },
   divider: { height: 1, backgroundColor: '#EEEEEE', marginBottom: 15 },
   locationText: { fontSize: 16, color: '#555', textAlign: 'center', marginBottom: 5 },
+  showMetaRow: { flexDirection: 'row-reverse', alignItems: 'flex-start', justifyContent: 'center', gap: 8 },
+  showMetaText: { flexShrink: 1, alignItems: 'center' },
+  pencilButton: {
+    width: 34, height: 34, borderRadius: 17, borderWidth: 1.5, borderColor: '#D32F2F',
+    justifyContent: 'center', alignItems: 'center', marginTop: 2,
+  },
+  pencilRowButton: {
+    flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 6,
+    marginTop: 14, paddingVertical: 8,
+  },
+  pencilRowText: { color: '#D32F2F', fontWeight: '800', fontSize: 15 },
   noteText: { fontSize: 14, color: '#777', textAlign: 'center', marginBottom: 5 },
   dateText: { fontSize: 16, color: '#D32F2F', textAlign: 'center', fontWeight: 'bold', marginBottom: 20 },
   calendarButton: { backgroundColor: '#D32F2F', borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
@@ -405,9 +650,25 @@ const styles = StyleSheet.create({
   sectionHeader: { flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 },
   sectionTitle: { fontSize: 22, fontWeight: '900', color: '#1A1A1A', textAlign: 'right', marginBottom: 15 },
   addVideoButton: { padding: 5 },
-  videoScrollContainer: { flexDirection: 'row-reverse', paddingBottom: 10 },
+  videoScrollWrap: { direction: 'ltr', marginBottom: 20 },
+  videoScrollContainer: { flexDirection: 'row', paddingBottom: 10, paddingRight: 4 },
+  videoNavRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    marginTop: 4, paddingHorizontal: 2,
+  },
+  videoArrow: {
+    width: 42, height: 42, borderRadius: 21, backgroundColor: '#D32F2F',
+    justifyContent: 'center', alignItems: 'center',
+  },
+  videoHint: { fontSize: 14, color: '#666', fontWeight: '700' },
+  deleteVideoText: { color: '#D32F2F', fontWeight: '800', textAlign: 'right', marginTop: 6 },
+  roleBadge: {
+    alignSelf: 'flex-end', color: '#D32F2F', fontWeight: '900', fontSize: 14, marginBottom: 4,
+  },
+  showTitle: { fontSize: 24, fontWeight: '900', color: '#1A1A1A', textAlign: 'center', marginBottom: 6 },
+  ltrInput: { textAlign: 'left', writingDirection: 'ltr' },
   videoCard: {
-    width: cardWidth, backgroundColor: '#FFF', borderRadius: 15, marginLeft: 15,
+    width: cardWidth, backgroundColor: '#FFF', borderRadius: 15, marginRight: 15,
     overflow: 'hidden', elevation: 3, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 5,
   },
   videoPlaceholder: { height: 120, backgroundColor: '#000', justifyContent: 'center', alignItems: 'center', gap: 6 },

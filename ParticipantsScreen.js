@@ -6,19 +6,40 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Video, ResizeMode } from 'expo-av';
 
-import { PARTICIPANTS } from './data';
 
-export default function ParticipantsScreen() {
+export default function ParticipantsScreen({ participants = [], canEdit, canDelete, onUpdateParticipants }) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(null);
+  const [newName, setNewName] = useState('');
+  const [newStyle, setNewStyle] = useState('');
+  const [formError, setFormError] = useState('');
+
+  const addParticipant = async () => {
+    if (!canEdit) { setFormError('רק מחבר האפליקציה או מנהל יכולים לערוך משתתפים.'); return; }
+    const name = newName.trim();
+    if (name.length < 2) { setFormError('יש להזין שם משתתף.'); return; }
+    const next = [...participants, {
+      id: `p-${Date.now()}`, name, style: newStyle.trim() || 'ספוקן וורד', videos: [],
+    }];
+    if (await onUpdateParticipants(next)) {
+      setNewName(''); setNewStyle(''); setFormError('');
+    } else {
+      setFormError('אין לך הרשאה לערוך משתתפים.');
+    }
+  };
+
+  const deleteParticipant = async (item) => {
+    if (!canDelete) return;
+    await onUpdateParticipants(participants.filter((x) => x.id !== item.id));
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim();
-    if (!q) return PARTICIPANTS;
-    return PARTICIPANTS.filter(
+    if (!q) return participants;
+    return participants.filter(
       (p) => p.name.includes(q) || p.style.includes(q)
     );
-  }, [query]);
+  }, [query, participants]);
 
   const renderParticipant = ({ item }) => (
     <TouchableOpacity
@@ -38,6 +59,16 @@ export default function ParticipantsScreen() {
         </Text>
       </View>
       <MaterialCommunityIcons name="chevron-left" size={24} color="#A0A0A0" />
+      {canDelete && (
+        <TouchableOpacity
+          onPress={() => deleteParticipant(item)}
+          accessibilityRole="button"
+          accessibilityLabel={`מחיקת המשתתף ${item.name}`}
+          style={styles.deleteBtn}
+        >
+          <MaterialCommunityIcons name="trash-can-outline" size={22} color="#D32F2F" />
+        </TouchableOpacity>
+      )}
     </TouchableOpacity>
   );
 
@@ -67,6 +98,32 @@ export default function ParticipantsScreen() {
             </TouchableOpacity>
           )}
         </View>
+
+        {canEdit && (
+          <View style={styles.addBox}>
+            <Text style={styles.addTitle}>הוספת משתתף</Text>
+            <TextInput
+              style={styles.addInput}
+              value={newName}
+              onChangeText={setNewName}
+              placeholder="שם המשתתף"
+              placeholderTextColor="#999"
+              accessibilityLabel="שם משתתף חדש"
+            />
+            <TextInput
+              style={styles.addInput}
+              value={newStyle}
+              onChangeText={setNewStyle}
+              placeholder="סגנון (למשל: ספוקן וורד)"
+              placeholderTextColor="#999"
+              accessibilityLabel="סגנון המשתתף"
+            />
+            {!!formError && <Text style={styles.formError}>{formError}</Text>}
+            <TouchableOpacity style={styles.addButton} onPress={addParticipant} accessibilityRole="button">
+              <Text style={styles.addButtonText}>הוספה</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         <FlatList
           data={filtered}
@@ -146,6 +203,19 @@ const styles = StyleSheet.create({
   },
   searchInput: { flex: 1, fontSize: 16, textAlign: 'right', paddingVertical: 12 },
   listContent: { paddingHorizontal: 20, paddingBottom: 40 },
+  addBox: {
+    backgroundColor: '#FFF', borderRadius: 15, padding: 15, marginHorizontal: 20,
+    marginBottom: 16, elevation: 2,
+  },
+  addTitle: { fontSize: 17, fontWeight: '900', color: '#1A1A1A', textAlign: 'right', marginBottom: 10 },
+  addInput: {
+    borderWidth: 1, borderColor: '#CCC', borderRadius: 12, padding: 12,
+    fontSize: 16, marginBottom: 10, textAlign: 'right',
+  },
+  formError: { color: '#D32F2F', fontWeight: 'bold', textAlign: 'right', marginBottom: 10 },
+  addButton: { backgroundColor: '#D32F2F', borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
+  addButtonText: { color: '#FFF', fontSize: 16, fontWeight: 'bold' },
+  deleteBtn: { padding: 6 },
   card: {
     flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFF',
     padding: 15, borderRadius: 15, marginBottom: 15, elevation: 2,
