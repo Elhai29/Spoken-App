@@ -700,6 +700,22 @@ export default {
       if (method === 'DELETE' && pathname === '/api/push/subscribe') {
         return await handleUnsubscribe(request, env, user);
       }
+      if (method === 'GET' && pathname === '/api/users') {
+        // רשימת כל האנשים הרשומים, לבעלים בלבד, כדי לסמן מנהלים.
+        if (!user) return errorJson(request, env, 401, 'לא מחובר.');
+        if (user.role !== 'owner') return errorJson(request, env, 403, 'רק מחבר האפליקציה רואה את כל האנשים.');
+        const rows = await env.DB.prepare(
+          'SELECT username, role, permissions, created_at FROM users ORDER BY created_at ASC'
+        ).all();
+        return json(request, env, {
+          users: (rows.results || []).map((row) => ({
+            username: row.username,
+            role: row.role,
+            permissions: parsePermissions(row.permissions),
+            createdAt: row.created_at,
+          })),
+        });
+      }
       if (method === 'PUT' && pathname === '/api/managers') {
         return await handlePutManagers(request, env, user);
       }

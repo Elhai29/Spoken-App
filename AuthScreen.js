@@ -6,6 +6,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import MessageModal from './components/MessageModal';
 import { ROLE_LABELS, OWNER_USERNAME } from './lib/permissions';
+import MyPermissions from './components/MyPermissions';
 import { notificationsSupported, notificationPermission, requestNotificationPermission, subscribeToPush } from './lib/push';
 import { apiEnabled, apiRegister, apiLogin, setToken } from './lib/api';
 
@@ -34,7 +35,7 @@ async function loadUsers() {
   }
 }
 
-export default function AuthScreen({ userName, role, onLogin, onLogout }) {
+export default function AuthScreen({ userName, role, permissions, isParticipant, onLogin, onLogout }) {
   const [isRegistering, setIsRegistering] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -118,7 +119,7 @@ export default function AuthScreen({ userName, role, onLogin, onLogout }) {
         <View style={styles.inner}>
           <Text style={styles.title}>החשבון שלי</Text>
           <Text style={styles.loggedText}>מחובר כ{userName} 👋</Text>
-          {!!role && <Text style={styles.roleText}>{ROLE_LABELS[role] || role}</Text>}
+          <MyPermissions role={role} permissions={permissions} isParticipant={isParticipant} />
           {role === 'owner' && (
             <Text style={styles.noteText}>
               אתה מחבר האפליקציה ומנהל־העל: כל ההרשאות שלך, כולל עדכון המופע,

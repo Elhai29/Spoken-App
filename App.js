@@ -287,6 +287,10 @@ export default function App() {
               <AuthScreen
                 userName={userName}
                 role={role}
+                permissions={myPermissions}
+                isParticipant={participants.some(
+                  (p) => (p.username || p.name) === userName
+                )}
                 onLogin={(name) => { setUserName(name); if (apiEnabled()) { refreshFromServer().catch(() => {}); subscribeToPush().catch(() => {}); } }}
                 onLogout={() => setUserName(null)}
               />
@@ -305,7 +309,9 @@ export default function App() {
               {() => (
                 <PermissionsScreen
                   userName={userName}
+                  role={role}
                   managers={managers}
+                  participants={participants}
                   onAddManager={addManager}
                   onRemoveManager={removeManager}
                   onSetPersonPermissions={setPersonPermissions}

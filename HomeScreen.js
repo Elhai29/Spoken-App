@@ -14,6 +14,7 @@ import { can, ROLE_LABELS } from './lib/permissions';
 import { loadShow, saveShow, loadLocalVideos, saveLocalVideos } from './lib/store';
 import { countdownText, formatShowDate, isShowPast, validateShowInput, showDateToInputs } from './lib/show';
 import MessageModal from './components/MessageModal';
+import MyPermissions from './components/MyPermissions';
 import { nextShowParticipants } from './lib/participants';
 import { RSVP_CHOICES } from './lib/notifications';
 
@@ -309,8 +310,14 @@ export default function HomeScreen({
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <Text style={styles.welcomeText}>{userName ? `היי ${userName} 👋` : 'ברוכים הבאים 👋'}</Text>
-        {!!userName && (role === 'owner' || role === 'manager') && (
-          <Text style={styles.roleBadge}>{ROLE_LABELS[role]}</Text>
+        {!!userName && (
+          <MyPermissions
+            role={role}
+            permissions={permissions}
+            isParticipant={participants.some(
+              (p) => (p.username || p.name) === userName
+            )}
+          />
         )}
 
         {!!userName && showNotification && showNotification.dateISO === show.dateISO && !showPast && (

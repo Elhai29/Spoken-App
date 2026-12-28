@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import {
-  View, Text, StyleSheet, FlatList, TouchableOpacity, Modal, TextInput,
+  View, Text, StyleSheet, FlatList, ScrollView, TouchableOpacity, Modal, TextInput,
   Image, ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -213,7 +213,14 @@ export default function ParticipantsScreen({
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.inner}>
+      {/* דף אחד שלם שגולל יחד: כותרת, חיפוש, הוספה ומשתתפים.
+          אין גלילה נפרדת לרשימת המשתתפים; לחיפוש יש שורת חיפוש. */}
+      <ScrollView
+        style={styles.pageScroll}
+        contentContainerStyle={styles.inner}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
         <Text style={styles.screenTitle}>כל המשתתפים 🎤</Text>
 
         <View style={styles.searchBox}>
@@ -292,20 +299,19 @@ export default function ParticipantsScreen({
           </View>
         )}
 
-        <FlatList
-          data={filtered}
-          renderItem={renderParticipant}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listContent}
-          showsVerticalScrollIndicator={false}
-          ListEmptyComponent={
+        <View style={styles.listContent}>
+          {filtered.length === 0 ? (
             <View style={styles.emptyState}>
               <MaterialCommunityIcons name="account-search-outline" size={60} color="#CCCCCC" />
               <Text style={styles.emptyText}>לא נמצאו משתתפים שמתאימים לחיפוש.</Text>
             </View>
-          }
-        />
-      </View>
+          ) : (
+            filtered.map((item) => (
+              <View key={item.id}>{renderParticipant({ item })}</View>
+            ))
+          )}
+        </View>
+      </ScrollView>
 
       {/* גלריה אישית */}
       <Modal visible={selected !== null} animationType="slide" onRequestClose={() => setSelectedId(null)}>
@@ -446,7 +452,8 @@ export default function ParticipantsScreen({
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F4F4F4' },
-  inner: { flex: 1, maxWidth: 640, width: '100%', alignSelf: 'center' },
+  pageScroll: { flex: 1 },
+  inner: { maxWidth: 640, width: '100%', alignSelf: 'center', paddingBottom: 24 },
   screenTitle: { fontSize: 26, fontWeight: '900', color: '#1A1A1A', textAlign: 'right', margin: 20, marginTop: 30, marginBottom: 14 },
   searchBox: {
     flexDirection: 'row-reverse', alignItems: 'center', gap: 8,
