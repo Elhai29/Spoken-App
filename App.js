@@ -14,7 +14,8 @@ import AuthScreen from './AuthScreen';
 import PermissionsScreen from './PermissionsScreen';
 import { roleForUser, can, permissionsForUser, validateAddManager, validateRemoveManager, validateSetPersonPermissions } from './lib/permissions';
 import { loadManagers, saveManagers, loadParticipants, saveParticipants } from './lib/store';
-import { applyOwnParticipantPatch } from './lib/participants';
+import { applyOwnParticipantPatch, resetForNewShow } from './lib/participants';
+import { OWNER_USERNAME } from './data';
 
 const Drawer = createDrawerNavigator();
 const SESSION_KEY = 'spoken-session-user';
@@ -84,6 +85,16 @@ export default function App() {
     return true;
   };
 
+  // מועד מופע חדש: הבית מתנקה, המשתתפים והסרטונים נשארים
+  // בלשונית המשתתפים עד שמסמנים ליינאפ חדש.
+  const handleNewShowDate = async (localVideos) => {
+    if (!can(role, 'editShow', myPermissions)) return false;
+    const next = resetForNewShow(participants, localVideos, OWNER_USERNAME);
+    setParticipants(next);
+    await saveParticipants(next);
+    return true;
+  };
+
   return (
     <SafeAreaProvider>
       <NavigationContainer>
@@ -119,7 +130,7 @@ export default function App() {
               ),
             }}
           >
-            {() => <HomeScreen userName={userName} role={role} permissions={myPermissions} participants={participants} />}
+            {() => <HomeScreen userName={userName} role={role} permissions={myPermissions} participants={participants} onNewShowDate={handleNewShowDate} />}
           </Drawer.Screen>
 
           <Drawer.Screen

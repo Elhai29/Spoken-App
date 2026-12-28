@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View, Text, StyleSheet, Dimensions, ScrollView, TouchableOpacity,
   FlatList, ActivityIndicator, Image, Modal, TextInput, Platform, Linking,
@@ -19,12 +19,10 @@ import { nextShowParticipants } from './lib/participants';
 const { width } = Dimensions.get('window');
 const cardWidth = Math.min(width * 0.45, 220);
 
-export default function HomeScreen({ userName, role, permissions, participants = [] }) {
+export default function HomeScreen({ userName, role, permissions, participants = [], onNewShowDate }) {
   // העיפרון ועריכת המופע: לכל המנהלים עם הרשאת עריכת מופע, לא למשתמשים/אורחים.
   const canEditShow = can(role, 'editShow', permissions);
   const canEditVideos = can(role, 'editVideos', permissions);
-  const videoListRef = useRef(null);
-  const videoOffsetRef = useRef(0);
   const [show, setShow] = useState(NEXT_SHOW);
   const [timeLeft, setTimeLeft] = useState(() => countdownText(NEXT_SHOW.dateISO));
   const [localVideos, setLocalVideos] = useState([]);
@@ -60,15 +58,17 @@ export default function HomeScreen({ userName, role, permissions, participants =
     return () => clearInterval(interval);
   }, [show.dateISO]);
 
+  // מסך הבית מציג רק את מי שסומן למופע הקרוב, לא את כל המשתתפים,
+  // והסרטונים בבית הם רק של משתתפי המופע הקרוב. שאר הסרטונים
+  // נשארים בגלריות בלשונית המשתתפים.
+  const lineup = useMemo(() => nextShowParticipants(participants), [participants]);
+
   const videos = useMemo(() => {
-    const fromParticipants = participants.flatMap((p) =>
+    const fromLineup = lineup.flatMap((p) =>
       p.videos.map((v) => ({ ...v, ownerName: p.name }))
     );
-    return [...localVideos, ...fromParticipants];
-  }, [localVideos, participants]);
-
-  // מסך הבית מציג רק את מי שסומן למופע הקרוב, לא את כל המשתתפים.
-  const lineup = useMemo(() => nextShowParticipants(participants), [participants]);
+    return [...localVideos, ...fromLineup];
+  }, [localVideos, lineup]);
 
   const openEditShow = () => {
     if (!canEditShow) {
@@ -84,6 +84,16 @@ export default function HomeScreen({ userName, role, permissions, participants =
     setEditTicketsUrl(show.ticketsUrl || '');
     setEditError('');
     setEditOpen(true);
+  };
+
+  // מועד חדש = בית נקי: המשתתפים והסרטונים עוברים ללשונית
+  // המשתתפים (לא נמחקים), ומסמנים ליינאפ חדש משם.
+  const resetHomeForNewDate = async (previousShow, updatedShow) => {
+    if (updatedShow.dateISO === previousShow.dateISO) return false;
+    if (onNewShowDate) await onNewShowDate(localVideos);
+    setLocalVideos([]);
+    await saveLocalVideos([]);
+    return true;
   };
 
   const saveEditShow = async () => {
@@ -104,10 +114,13 @@ export default function HomeScreen({ userName, role, permissions, participants =
     };
     setShow(updated);
     await saveShow(updated);
+    const wasReset = await resetHomeForNewDate(show, updated);
     setEditOpen(false);
     setMessage({
       title: 'המופע החדש עודכן ✅',
-      body: 'המופע נשמר ומוצג במסך הבית עם ספירה לאחור. שים לב: כרגע העדכון נשמר במכשיר הזה בלבד. כדי שיופיע אצל כל המבקרים צריך backend משותף, או לעדכן את NEXT_SHOW ב־data.js ולפרסם גרסה חדשה.',
+      body: wasReset
+        ? 'נקבע מועד חדש, אז מסך הבית התנקה: המשתתפים והסרטונים עברו ללשונית המשתתפים ולא נמחקו. סמן משם מי מופיע במופע החדש, והם יופיעו בבית. העדכון נשמר כרגע במכשיר הזה בלבד.'
+        : 'המופע נשמר ומוצג במסך הבית עם ספירה לאחור. שים לב: כרגע העדכון נשמר במכשיר הזה בלבד. כדי שיופיע אצל כל המבקרים צריך backend משותף, או לעדכן את NEXT_SHOW ב־data.js ולפרסם גרסה חדשה.',
     });
   };
 
@@ -137,10 +150,13 @@ export default function HomeScreen({ userName, role, permissions, participants =
     const updated = { ...show, dateISO: result.dateISO, location: result.location };
     setShow(updated);
     await saveShow(updated);
+    const wasReset = await resetHomeForNewDate(show, updated);
     setQuickEditOpen(false);
     setMessage({
       title: 'המיקום והזמן עודכנו ✅',
-      body: 'פרטי המופע הבא נשמרו ומוצגים במסך הבית. כרגע העדכון נשמר במכשיר הזה בלבד; לפרסום לכל המבקרים צריך backend משותף.',
+      body: wasReset
+        ? 'נקבע מועד חדש, אז מסך הבית התנקה: המשתתפים והסרטונים עברו ללשונית המשתתפים ולא נמחקו. סמן משם מי מופיע במופע החדש. העדכון נשמר כרגע במכשיר הזה בלבד.'
+        : 'פרטי המופע הבא נשמרו ומוצגים במסך הבית. כרגע העדכון נשמר במכשיר הזה בלבד; לפרסום לכל המבקרים צריך backend משותף.',
     });
   };
 
@@ -247,15 +263,7 @@ export default function HomeScreen({ userName, role, permissions, participants =
     });
   };
 
-  // גלילת סרטונים שמאלה: חץ שמאלה מקדם לסרטונים הבאים.
-  const scrollVideos = (direction) => {
-    const step = cardWidth + 15;
-    const next = Math.max(0, videoOffsetRef.current + direction * step);
-    videoOffsetRef.current = next;
-    if (videoListRef.current) {
-      videoListRef.current.scrollToOffset({ offset: next, animated: true });
-    }
-  };
+  // גלילת סרטונים שמאלה בגרירה/החלקה, בלי חיצי בחירה.
 
   const renderVideo = ({ item }) => (
     <TouchableOpacity
@@ -403,36 +411,23 @@ export default function HomeScreen({ userName, role, permissions, participants =
 
         <View style={styles.videoScrollWrap}>
           <FlatList
-            ref={videoListRef}
             data={videos}
             renderItem={renderVideo}
             keyExtractor={(item) => item.id}
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.videoScrollContainer}
-            onScroll={(e) => { videoOffsetRef.current = e.nativeEvent.contentOffset.x; }}
-            scrollEventThrottle={16}
-            ListEmptyComponent={<Text style={styles.emptyText}>עדיין אין ביצועים להצגה.</Text>}
+            snapToInterval={cardWidth + 15}
+            decelerationRate="fast"
+            ListEmptyComponent={
+              <Text style={styles.emptyText}>
+                עדיין אין סרטונים למופע הקרוב. סמן משתתפים בלשונית המשתתפים, והסרטונים שלהם יופיעו כאן.
+              </Text>
+            }
           />
-          <View style={styles.videoNavRow}>
-            <TouchableOpacity
-              style={styles.videoArrow}
-              onPress={() => scrollVideos(1)}
-              accessibilityRole="button"
-              accessibilityLabel="גלילת סרטונים שמאלה, לסרטונים הבאים"
-            >
-              <MaterialCommunityIcons name="chevron-left" size={28} color="#FFF" />
-            </TouchableOpacity>
-            <Text style={styles.videoHint}>גללו שמאלה לעוד סרטונים</Text>
-            <TouchableOpacity
-              style={styles.videoArrow}
-              onPress={() => scrollVideos(-1)}
-              accessibilityRole="button"
-              accessibilityLabel="חזרה לסרטונים הקודמים"
-            >
-              <MaterialCommunityIcons name="chevron-right" size={28} color="#FFF" />
-            </TouchableOpacity>
-          </View>
+          {videos.length > 1 && (
+            <Text style={styles.videoHint}>👈 גללו שמאלה לעוד סרטונים</Text>
+          )}
         </View>
 
         <Text style={styles.sectionTitle}>משתתפי המופע הקרוב 🎤</Text>
@@ -668,15 +663,7 @@ const styles = StyleSheet.create({
   addVideoButton: { padding: 5 },
   videoScrollWrap: { direction: 'ltr', marginBottom: 20 },
   videoScrollContainer: { flexDirection: 'row', paddingBottom: 10, paddingRight: 4 },
-  videoNavRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    marginTop: 4, paddingHorizontal: 2,
-  },
-  videoArrow: {
-    width: 42, height: 42, borderRadius: 21, backgroundColor: '#D32F2F',
-    justifyContent: 'center', alignItems: 'center',
-  },
-  videoHint: { fontSize: 14, color: '#666', fontWeight: '700' },
+  videoHint: { fontSize: 14, color: '#666', fontWeight: '700', textAlign: 'center', marginBottom: 16 },
   deleteVideoText: { color: '#D32F2F', fontWeight: '800', textAlign: 'right', marginTop: 6 },
   roleBadge: {
     alignSelf: 'flex-end', color: '#D32F2F', fontWeight: '900', fontSize: 14, marginBottom: 4,

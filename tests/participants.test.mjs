@@ -70,3 +70,15 @@ check('משתתף לא יכול לעדכן מישהו אחר', () => {
 });
 
 console.log(`\n${passed} participant checks passed`);
+
+import { resetForNewShow } from '../lib/participants.js';
+check('מועד חדש מנקה את הבית ומשאיר משתתפים וסרטונים בלשונית', () => {
+  const withVideos = defaults.map((p) => p.id === '2'
+    ? { ...p, videos: [{ id: 'v2', title: 'שירת רחוב', url: null }] } : p);
+  const reset = resetForNewShow(withVideos, [{ id: 'local-1', title: 'ביצוע חדש', url: 'file:///a.mp4' }], 'אלחי');
+  assert.equal(reset.length, 3);
+  assert.equal(reset.every((p) => p.inNextShow === false), true);
+  assert.equal(reset.find((p) => p.id === '2').videos.length, 1);
+  assert.equal(reset.find((p) => p.id === '1').videos[0].url, 'file:///a.mp4');
+});
+console.log('✓ reset-for-new-show check passed');
