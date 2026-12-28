@@ -1,50 +1,52 @@
-# Welcome to your Expo app 👋
+# spoken IL 🎤
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+**כל ההופעות. כל הדיבור. במקום אחד.**
 
-## Get started
+אפליקציה לקהילת ספוקן־וורד: המופע הקרוב עם ספירה לאחור והוספה ליומן,
+ביצועים מהמופע האחרון, רשימת משתתפים עם גלריות אישיות וחיפוש,
+וטופס אודישנים. בעברית, RTL, לאייפון, אנדרואיד ווב (Expo / React Native).
 
-1. Install dependencies
+הגרסה החיה: https://spokenil.netlify.app/
 
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## הרצה
 
 ```bash
-npm run reset-project
+npm install
+npm start          # Expo — סריקת QR עם Expo Go
+npm run web        # בדפדפן
+npm test           # בדיקות לוגיקת מופע וספירה לאחור
+npm run export:web # בניית ווב לפריסה (dist/)
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+## איפה עורכים תוכן?
 
-## Learn more
+כל התוכן במקום אחד: **`data.js`** — המופע הקרוב (`NEXT_SHOW`),
+המשתתפים והביצועים (`PARTICIPANTS`), פרטי קשר לאודישנים (`CONTACT`)
+ושם המשתמש של המנהל (`ADMIN_USERNAME`).
 
-To learn more about developing your project with Expo, look at the following resources:
+- אם תאריך המופע עבר, האפליקציה מציגה "מופע חדש יפורסם בקרוב"
+  במקום ספירה לאחור תקועה.
+- ביצוע עם `url: null` מציג "הסרטון יעלה בקרוב" במקום נגן שבור.
+  שימו קישור וידאו אמיתי והוא יתנגן בתוך האפליקציה.
+- אורחים צופים בלי חשבון. כפתורי עריכה והוספה מופיעים רק למנהל
+  אחרי התחברות (מסך "התחברות" בתפריט).
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## מבנה
 
-## Join the community
+| קובץ | תפקיד |
+|---|---|
+| `App.js` | ניווט מגירה (ימין, RTL) וניהול משתמש מחובר |
+| `HomeScreen.js` | מסך ראשי: מופע קרוב, ספירה לאחור, ביצועים, משתתפים |
+| `ParticipantsScreen.js` | רשימת משתתפים, חיפוש וגלריות אישיות |
+| `ContactScreen.js` | טופס אודישנים ופרטי קשר |
+| `AuthScreen.js` | הרשמה/התחברות מקומית במכשיר (שלב ביניים) |
+| `data.js` | כל התוכן: מופע, משתתפים, קשר, מנהל |
+| `lib/show.js` | לוגיקת תאריכים וספירה לאחור (עם בדיקות) |
+| `components/MessageModal.js` | חלון הודעות שעובד גם בווב |
+| `main.py`, `models.py`, `database.py` | שלד שרת FastAPI לעתיד |
 
-Join our community of developers creating universal apps.
+## פרסום
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+ראו **[PUBLISHING.md](PUBLISHING.md)** — תוכנית ההוצאה לאור בשלבים:
+ווב/PWA תחילה, אחר כך שרת ומשתמשים אמיתיים, ולבסוף חנויות
+Google Play ו־App Store דרך EAS (`eas.json` כבר מוכן).

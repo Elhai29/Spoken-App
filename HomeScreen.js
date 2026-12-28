@@ -1,369 +1,449 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  View, 
-  Text, 
-  StyleSheet, 
-  Dimensions, 
-  ScrollView, 
-  TouchableOpacity,
-  FlatList,
-  Alert,
-  ActivityIndicator,
-  Image 
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  View, Text, StyleSheet, Dimensions, ScrollView, TouchableOpacity,
+  FlatList, ActivityIndicator, Image, Modal, TextInput, Platform, Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Calendar from 'expo-calendar';
 import * as ImagePicker from 'expo-image-picker';
+import { Video, ResizeMode } from 'expo-av';
+
+import { APP_NAME, APP_SLOGAN, NEXT_SHOW, PARTICIPANTS } from './data';
+import { countdownText, formatShowDate, isShowPast, validateShowInput, showDateToInputs } from './lib/show';
+import MessageModal from './components/MessageModal';
 
 const { width } = Dimensions.get('window');
+const cardWidth = Math.min(width * 0.45, 220);
 
-export default function HomeScreen({ userName }) {
-  
-  // בדיקת הרשאה - רק משתמש מורשה (אלחי) יקבל גישת מנהל
-  const isAdmin = userName === 'אלחי';
+export default function HomeScreen({ userName, isAdmin }) {
+  const [show, setShow] = useState(NEXT_SHOW);
+  const [timeLeft, setTimeLeft] = useState(() => countdownText(NEXT_SHOW.dateISO));
+  const [localVideos, setLocalVideos] = useState([]);
+  const [selectedVideo, setSelectedVideo] = useState(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editDate, setEditDate] = useState('');
+  const [editTime, setEditTime] = useState('');
+  const [editLocation, setEditLocation] = useState('');
+  const [editError, setEditError] = useState('');
+  const [isPicking, setIsPicking] = useState(false);
+  const [message, setMessage] = useState(null);
 
-  const [videos, setVideos] = useState([
-    { id: '1', name: 'אלחי', style: 'מילים ברוח', ownerName: 'אלחי', uploadedToYoutube: false },
-    { id: '2', name: 'דנה', style: 'שירת רחוב', ownerName: 'דנה', uploadedToYoutube: true },
-  ]);
+  const showPast = isShowPast(show.dateISO);
 
-  const [performances, setPerformances] = useState([
-    { id: '1', name: 'אלחי', style: 'רוק / מזרחי', ownerName: 'אלחי' },
-    { id: '2', name: 'דנה', style: 'שירת רחוב', ownerName: 'דנה' },
-  ]);
-
-  const [timeLeft, setTimeLeft] = useState('');
-  const [showDate, setShowDate] = useState('2026-06-18T20:30:00');
-  
-  // הפכנו את המיקום לסטייט דינמי כדי שיהיה ניתן לעריכה
-  const [location, setLocation] = useState('מועדון הופעות, תל אביב');
-  
-  const [isUploadingToApp, setIsUploadingToApp] = useState(false); 
-  const [uploadingToYoutubeId, setUploadingToYoutubeId] = useState(null);
-
+  // ספירה לאחור שמתעדכנת כל שנייה ומתחילה מיד (לא "מחשב זמן...").
   useEffect(() => {
-    const targetDate = new Date(showDate).getTime();
-    const interval = setInterval(() => {
-      const now = new Date().getTime();
-      const distance = targetDate - now;
-
-      if (distance < 0) {
-        clearInterval(interval);
-        setTimeLeft('המופע התחיל! 🎉');
-        return;
-      }
-
-      const days = Math.floor(distance / (1000 * 60 * 60 * 24));
-      const hours = Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)).toString().padStart(2, '0');
-      const minutes = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60)).toString().padStart(2, '0');
-      const seconds = Math.floor((distance % (1000 * 60)) / 1000).toString().padStart(2, '0');
-
-      setTimeLeft(`${days} ימים | ${hours}:${minutes}:${seconds}`);
-    }, 1000);
-
+    setTimeLeft(countdownText(show.dateISO));
+    const interval = setInterval(() => setTimeLeft(countdownText(show.dateISO)), 1000);
     return () => clearInterval(interval);
-  }, [showDate]);
+  }, [show.dateISO]);
 
-  const getFormattedShowDate = () => {
-    const d = new Date(showDate);
-    const day = d.getDate().toString().padStart(2, '0');
-    const month = (d.getMonth() + 1).toString().padStart(2, '0');
-    const year = d.getFullYear();
-    const hours = d.getHours().toString().padStart(2, '0');
-    const minutes = d.getMinutes().toString().padStart(2, '0');
-    return `${day}/${month}/${year} בשעה ${hours}:${minutes}`;
+  const videos = useMemo(() => {
+    const fromParticipants = PARTICIPANTS.flatMap((p) =>
+      p.videos.map((v) => ({ ...v, ownerName: p.name }))
+    );
+    return [...localVideos, ...fromParticipants];
+  }, [localVideos]);
+
+  const openEditShow = () => {
+    const inputs = showDateToInputs(show.dateISO);
+    setEditDate(inputs.dateStr);
+    setEditTime(inputs.timeStr);
+    setEditLocation(show.location);
+    setEditError('');
+    setEditOpen(true);
   };
 
-  const addVideoToApp = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    
-    if (status !== 'granted') {
-      Alert.alert('הרשאה נדחתה', 'יש לאשר גישה לגלריה כדי לבחור סרטונים.');
+  const saveEditShow = () => {
+    const result = validateShowInput(editDate, editTime, editLocation);
+    if (!result.ok) {
+      setEditError(result.error);
       return;
     }
-
-    let result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Videos, 
-      allowsEditing: true,
-      quality: 1,
+    setShow((prev) => ({ ...prev, dateISO: result.dateISO, location: result.location }));
+    setEditOpen(false);
+    setMessage({
+      title: 'המופע עודכן ✅',
+      body: 'התאריך והמיקום עודכנו במסך הזה. כדי שהעדכון יופיע אצל כל המשתמשים, יש לעדכן גם את NEXT_SHOW בקובץ data.js ולפרסם גרסה חדשה (עד שיוקם שרת).',
     });
-
-    if (!result.canceled) {
-      setIsUploadingToApp(true);
-      
-      setTimeout(() => {
-        const newVideo = {
-          id: Date.now().toString(),
-          name: userName, 
-          style: 'ביצוע חדש',
-          ownerName: userName,
-          uploadedToYoutube: false 
-        };
-        
-        setVideos([newVideo, ...videos]);
-        setIsUploadingToApp(false);
-        Alert.alert('הצלחה!', 'הסרטון הועלה לאפליקציה בהצלחה ומופיע במסך הבית.');
-      }, 2500); 
-    }
   };
 
-  const uploadToYoutube = (videoId) => {
-    setUploadingToYoutubeId(videoId); 
-    
-    setTimeout(() => {
-      setVideos(videos.map(v => v.id === videoId ? { ...v, uploadedToYoutube: true } : v));
-      setUploadingToYoutubeId(null);
-      Alert.alert('ההעלאה הושלמה!', 'הסרטון שודר בהצלחה לערוץ היוטיוב של SPOKEN! 🚀');
-    }, 3000); 
+  const addVideoFromGallery = async () => {
+    try {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        setMessage({ title: 'הרשאה נדחתה', body: 'יש לאשר גישה לגלריה כדי לבחור סרטון.' });
+        return;
+      }
+      setIsPicking(true);
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['videos'],
+        allowsEditing: true,
+        quality: 1,
+      });
+      if (!result.canceled && result.assets && result.assets[0]) {
+        setLocalVideos((prev) => [
+          { id: `local-${Date.now()}`, title: 'ביצוע חדש', ownerName: userName || 'אורח', url: result.assets[0].uri },
+          ...prev,
+        ]);
+        setMessage({
+          title: 'הסרטון נוסף 🎬',
+          body: 'הסרטון מופיע עכשיו במסך הבית במכשיר הזה. פרסום לכל המשתמשים יתאפשר כשיוקם שרת אחסון.',
+        });
+      }
+    } catch (e) {
+      setMessage({ title: 'תקלה', body: 'לא הצלחנו לפתוח את הגלריה. נסו שוב.' });
+    } finally {
+      setIsPicking(false);
+    }
   };
 
   const addToCalendar = async () => {
+    const start = new Date(show.dateISO);
+    const end = new Date(start.getTime() + 2.5 * 60 * 60 * 1000);
+
+    // בווב: מורידים קובץ יומן ICS שאפשר לפתוח בכל יומן.
+    if (Platform.OS === 'web') {
+      try {
+        const stamp = (d) => d.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+        const ics = [
+          'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//spoken IL//HE', 'BEGIN:VEVENT',
+          `UID:${Date.now()}@spokenil`, `DTSTAMP:${stamp(new Date())}`,
+          `DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`,
+          `SUMMARY:${show.title}`, `LOCATION:${show.location}`,
+          'END:VEVENT', 'END:VCALENDAR',
+        ].join('\r\n');
+        const blob = new Blob([ics], { type: 'text/calendar' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'spoken-show.ics';
+        a.click();
+        URL.revokeObjectURL(url);
+        setMessage({ title: 'קובץ יומן הורד 📅', body: 'פתחו את הקובץ שהורד כדי להוסיף את המופע ליומן.' });
+      } catch (e) {
+        setMessage({ title: 'תקלה', body: 'לא הצלחנו ליצור קובץ יומן.' });
+      }
+      return;
+    }
+
     try {
       const { status } = await Calendar.requestCalendarPermissionsAsync();
-      if (status === 'granted') {
-        const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
-        const writeableCalendars = calendars.filter(cal => cal.allowsModifications === true);
-        const targetCalendar = writeableCalendars.find(cal => cal.isPrimary) || writeableCalendars[0];
-
-        if (targetCalendar) {
-          await Calendar.createEventAsync(targetCalendar.id, {
-            title: 'מופע SPOKEN',
-            startDate: new Date(showDate),
-            endDate: new Date(new Date(showDate).getTime() + 2.5 * 60 * 60 * 1000),
-            location: location, // משתמש במיקום הדינמי
-            notes: 'אל תשכחו להביא כרטיסים!',
-            timeZone: 'Asia/Jerusalem',
-          });
-          Alert.alert('יש!', 'המופע נוסף ליומן שלך בהצלחה 📅');
-        }
+      if (status !== 'granted') {
+        setMessage({ title: 'הרשאה נדחתה', body: 'יש לאשר גישה ליומן כדי להוסיף את המופע.' });
+        return;
       }
+      const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
+      const writable = calendars.filter((cal) => cal.allowsModifications);
+      const target = writable.find((cal) => cal.isPrimary) || writable[0];
+      if (!target) {
+        setMessage({ title: 'לא נמצא יומן', body: 'לא נמצא יומן שאפשר לכתוב אליו במכשיר.' });
+        return;
+      }
+      await Calendar.createEventAsync(target.id, {
+        title: show.title,
+        startDate: start,
+        endDate: end,
+        location: show.location,
+        notes: show.note || '',
+        timeZone: 'Asia/Jerusalem',
+      });
+      setMessage({ title: 'יש! 📅', body: 'המופע נוסף ליומן שלך בהצלחה.' });
     } catch (error) {
-      Alert.alert('תקלה', 'לא הצלחנו להוסיף את האירוע ליומן.');
+      setMessage({ title: 'תקלה', body: 'לא הצלחנו להוסיף את האירוע ליומן.' });
     }
   };
 
-  const handleViewInspiration = (itemName) => {
-    Alert.alert('צפייה בביצוע', `כאן ייפתח דף ההשראה של ${itemName}.`);
-  };
-
-  const handleEdit = (itemType, itemName) => {
-    Alert.alert('מצב עריכה', `נפתח חלון עריכה עבור ה- ${itemType} שלך: ${itemName}`);
-  };
-
-  // פונקציה חדשה לעריכת המיקום - זמינה רק למנהל
-  const handleEditLocation = () => {
-    if (!isAdmin) return;
-    Alert.alert('עריכת מיקום', 'כאן ייפתח חלון מאובטח לעדכון מיקום המופע הבא.');
-  };
-
-  const renderVideo = ({ item }) => {
-    const isOwner = userName === item.ownerName;
-    const isThisUploadingYT = uploadingToYoutubeId === item.id;
-
-    return (
-      <View style={styles.videoCard}>
-        <TouchableOpacity 
-          style={styles.videoPlaceholder} 
-          onPress={() => handleViewInspiration(item.name)}
-        >
-          {isOwner && (
-            <TouchableOpacity 
-              style={styles.editVideoButton} 
-              onPress={() => handleEdit('סרטון', item.name)}
-            >
-              <MaterialCommunityIcons name="pencil" size={18} color="#FFF" />
-            </TouchableOpacity>
-          )}
-          <MaterialCommunityIcons name="play-circle-outline" size={40} color="rgba(255,255,255,0.5)" style={styles.playIcon} />
-        </TouchableOpacity>
-        
-        <View style={styles.videoTextContainer}>
-          <Text style={styles.videoName}>{item.name}</Text>
-          <Text style={styles.videoStyleText}>{item.style}</Text>
-          
-          {isOwner && !item.uploadedToYoutube && (
-            <TouchableOpacity 
-              style={styles.youtubeUploadButton} 
-              onPress={() => uploadToYoutube(item.id)}
-              disabled={isThisUploadingYT}
-            >
-              {isThisUploadingYT ? (
-                <ActivityIndicator size="small" color="#FFF" />
-              ) : (
-                <View style={styles.buttonContent}>
-                  <Text style={styles.youtubeButtonText}>העלה ל-YouTube</Text>
-                  <MaterialCommunityIcons name="youtube" size={18} color="#FFF" />
-                </View>
-              )}
-            </TouchableOpacity>
-          )}
-
-          {isOwner && item.uploadedToYoutube && (
-             <View style={styles.youtubeSuccessBadge}>
-               <Text style={styles.youtubeSuccessText}>באוויר ב-YouTube</Text>
-               <MaterialCommunityIcons name="check-circle" size={14} color="#2E7D32" />
-             </View>
-          )}
-        </View>
+  const renderVideo = ({ item }) => (
+    <TouchableOpacity
+      style={styles.videoCard}
+      onPress={() => setSelectedVideo(item)}
+      accessibilityRole="button"
+      accessibilityLabel={`צפייה בביצוע ${item.title} של ${item.ownerName}`}
+    >
+      <View style={styles.videoPlaceholder}>
+        <MaterialCommunityIcons
+          name={item.url ? 'play-circle-outline' : 'movie-open-outline'}
+          size={44}
+          color="rgba(255,255,255,0.75)"
+        />
+        {!item.url && <Text style={styles.videoSoonText}>הסרטון יעלה בקרוב</Text>}
       </View>
-    );
-  };
-
-  const renderPerformance = ({ item }) => {
-    const isOwner = userName === item.ownerName;
-    return (
-      <TouchableOpacity style={styles.performanceCard} onPress={() => handleViewInspiration(item.name)}>
-        <View style={styles.avatarCircle}>
-           <MaterialCommunityIcons name="account-music" size={28} color="#FFF" />
-        </View>
-        <View style={styles.performanceInfo}>
-          <Text style={styles.performanceName}>{item.name}</Text>
-          <Text style={styles.performanceStyle}>{item.style}</Text>
-        </View>
-        {isOwner ? (
-          <TouchableOpacity style={styles.editPencilButton} onPress={() => handleEdit('פרופיל משתתף', item.name)}>
-            <MaterialCommunityIcons name="pencil" size={22} color="#D32F2F" />
-          </TouchableOpacity>
-        ) : (
-          <MaterialCommunityIcons name="chevron-left" size={24} color="#A0A0A0" />
-        )}
-      </TouchableOpacity>
-    );
-  };
+      <View style={styles.videoTextContainer}>
+        <Text style={styles.videoName}>{item.ownerName}</Text>
+        <Text style={styles.videoStyleText}>{item.title}</Text>
+      </View>
+    </TouchableOpacity>
+  );
 
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        
-        <Text style={styles.welcomeText}>היי {userName || 'אורח'} 👋</Text>
+        <Text style={styles.welcomeText}>{userName ? `היי ${userName} 👋` : 'ברוכים הבאים 👋'}</Text>
 
         <View style={styles.logoContainer}>
-          <Image 
-            source={require('./assets/logo.jpeg')} 
-            style={styles.logoImage} 
-            resizeMode="contain" 
+          <Image
+            source={require('./assets/logo.jpeg')}
+            style={styles.logoImage}
+            resizeMode="contain"
+            accessibilityLabel="הלוגו של spoken IL"
           />
-          <Text style={styles.logoTitleText}>spoken IL</Text>
-          <Text style={styles.logoSubtitleText}>כל ההופעות. כל הדיבור. במקום אחד.</Text>
+          <Text style={styles.logoTitleText}>{APP_NAME}</Text>
+          <Text style={styles.logoSubtitleText}>{APP_SLOGAN}</Text>
         </View>
 
         <View style={styles.countdownCard}>
           {isAdmin && (
-            <TouchableOpacity style={styles.editShowButton} onPress={() => Alert.alert('עריכת זמן', 'חלון עריכת זמן המופע')}>
+            <TouchableOpacity
+              style={styles.editShowButton}
+              onPress={openEditShow}
+              accessibilityRole="button"
+              accessibilityLabel="עריכת פרטי המופע"
+            >
               <MaterialCommunityIcons name="pencil" size={20} color="#666" />
             </TouchableOpacity>
           )}
 
-          <Text style={styles.countdownTitle}>המופע הבא מתחיל בעוד: ⌛</Text>
-          
-          <View style={styles.timerBox}>
-            <Text style={styles.timerText}>{timeLeft || 'מחשב זמן...'}</Text>
-          </View>
-
-          <View style={styles.divider} />
-          
-          {/* שורת המיקום החדשה - כוללת עיפרון עריכה רק אם המשתמש מנהל */}
-          <View style={styles.locationContainerRow}>
-            {isAdmin && (
-              <TouchableOpacity style={styles.inlineEditButton} onPress={handleEditLocation}>
-                <MaterialCommunityIcons name="pencil" size={16} color="#666" />
+          {showPast ? (
+            <>
+              <Text style={styles.countdownTitle}>מופע חדש יפורסם בקרוב 🎤</Text>
+              <Text style={styles.soonText}>
+                אנחנו מכינים את המופע הבא. עקבו כאן לעדכון על התאריך והמיקום.
+              </Text>
+            </>
+          ) : (
+            <>
+              <Text style={styles.countdownTitle}>המופע הבא מתחיל בעוד: ⌛</Text>
+              <View style={styles.timerBox}>
+                <Text style={styles.timerText}>{timeLeft || 'המופע מתחיל!'}</Text>
+              </View>
+              <View style={styles.divider} />
+              <Text style={styles.locationText}>📍 {show.location}</Text>
+              {!!show.note && <Text style={styles.noteText}>💡 {show.note}</Text>}
+              <Text style={styles.dateText}>📅 {formatShowDate(show.dateISO)}</Text>
+              <TouchableOpacity
+                style={styles.calendarButton}
+                onPress={addToCalendar}
+                accessibilityRole="button"
+                accessibilityLabel="הוספת המופע ליומן"
+              >
+                <Text style={styles.calendarButtonText}>הוסף ליומן שלי 🗓️</Text>
               </TouchableOpacity>
-            )}
-            <Text style={styles.locationText}>📍 {location}</Text>
-          </View>
-
-          <Text style={styles.dateText}>📅 {getFormattedShowDate()}</Text>
-          
-          <TouchableOpacity style={styles.calendarButton} onPress={addToCalendar}>
-            <Text style={styles.calendarButtonText}>הוסף ליומן שלי 🗓️</Text>
-          </TouchableOpacity>
+              {!!show.ticketsUrl && (
+                <TouchableOpacity
+                  style={styles.ticketsButton}
+                  onPress={() => Linking.openURL(show.ticketsUrl)}
+                  accessibilityRole="button"
+                  accessibilityLabel="רכישת כרטיסים למופע"
+                >
+                  <Text style={styles.ticketsButtonText}>לרכישת כרטיסים 🎟️</Text>
+                </TouchableOpacity>
+              )}
+            </>
+          )}
         </View>
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>ביצועים מהמופע האחרון 🎬</Text>
-          <TouchableOpacity style={styles.addAppVideoButton} onPress={addVideoToApp} disabled={isUploadingToApp}>
-            {isUploadingToApp ? (
-              <ActivityIndicator size="small" color="#D32F2F" />
-            ) : (
-              <MaterialCommunityIcons name="plus-circle" size={32} color="#D32F2F" />
-            )}
-          </TouchableOpacity>
+          {isAdmin && (
+            <TouchableOpacity
+              style={styles.addVideoButton}
+              onPress={addVideoFromGallery}
+              disabled={isPicking}
+              accessibilityRole="button"
+              accessibilityLabel="הוספת סרטון מהגלריה"
+            >
+              {isPicking ? (
+                <ActivityIndicator size="small" color="#D32F2F" />
+              ) : (
+                <MaterialCommunityIcons name="plus-circle" size={32} color="#D32F2F" />
+              )}
+            </TouchableOpacity>
+          )}
         </View>
 
         <FlatList
           data={videos}
           renderItem={renderVideo}
-          keyExtractor={item => item.id}
-          horizontal={true}
+          keyExtractor={(item) => item.id}
+          horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.videoScrollContainer}
           style={{ marginBottom: 20 }}
+          ListEmptyComponent={<Text style={styles.emptyText}>עדיין אין ביצועים להצגה.</Text>}
         />
 
-        <Text style={styles.sectionTitle}>רשימת משתתפים 🎤</Text>
-        {performances.map((item) => (
-           <React.Fragment key={item.id}>
-             {renderPerformance({ item })}
-           </React.Fragment>
+        <Text style={styles.sectionTitle}>משתתפי המופע הקרוב 🎤</Text>
+        {PARTICIPANTS.map((item) => (
+          <View key={item.id} style={styles.performanceCard}>
+            <View style={styles.avatarCircle}>
+              <MaterialCommunityIcons name="account-music" size={28} color="#FFF" />
+            </View>
+            <View style={styles.performanceInfo}>
+              <Text style={styles.performanceName}>{item.name}</Text>
+              <Text style={styles.performanceStyle}>{item.style}</Text>
+            </View>
+          </View>
         ))}
-
       </ScrollView>
+
+      {/* נגן ביצוע */}
+      <Modal visible={selectedVideo !== null} animationType="slide" onRequestClose={() => setSelectedVideo(null)}>
+        <SafeAreaView style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <TouchableOpacity
+              onPress={() => setSelectedVideo(null)}
+              style={styles.closeButton}
+              accessibilityRole="button"
+              accessibilityLabel="סגירת הנגן"
+            >
+              <MaterialCommunityIcons name="close" size={30} color="#1A1A1A" />
+            </TouchableOpacity>
+            <Text style={styles.modalTitle}>
+              {selectedVideo ? `${selectedVideo.ownerName} — ${selectedVideo.title}` : ''}
+            </Text>
+          </View>
+          {selectedVideo && selectedVideo.url ? (
+            <Video
+              source={{ uri: selectedVideo.url }}
+              style={styles.videoPlayer}
+              useNativeControls
+              resizeMode={ResizeMode.CONTAIN}
+              shouldPlay
+            />
+          ) : (
+            <View style={styles.emptyState}>
+              <MaterialCommunityIcons name="movie-open-outline" size={70} color="#CCCCCC" />
+              <Text style={styles.emptyText}>הסרטון עדיין לא עלה. בקרוב כאן! 🎬</Text>
+            </View>
+          )}
+        </SafeAreaView>
+      </Modal>
+
+      {/* עריכת מופע (מנהל בלבד) */}
+      <Modal visible={editOpen} transparent animationType="fade" onRequestClose={() => setEditOpen(false)}>
+        <View style={styles.veil}>
+          <View style={styles.editCard}>
+            <Text style={styles.editTitle}>עריכת המופע הבא</Text>
+            <Text style={styles.fieldLabel}>תאריך (DD/MM/YYYY)</Text>
+            <TextInput
+              style={styles.input}
+              value={editDate}
+              onChangeText={setEditDate}
+              placeholder="18/06/2026"
+              placeholderTextColor="#999"
+              keyboardType="numbers-and-punctuation"
+              accessibilityLabel="תאריך המופע"
+            />
+            <Text style={styles.fieldLabel}>שעה (HH:MM)</Text>
+            <TextInput
+              style={styles.input}
+              value={editTime}
+              onChangeText={setEditTime}
+              placeholder="20:30"
+              placeholderTextColor="#999"
+              keyboardType="numbers-and-punctuation"
+              accessibilityLabel="שעת המופע"
+            />
+            <Text style={styles.fieldLabel}>מיקום</Text>
+            <TextInput
+              style={styles.input}
+              value={editLocation}
+              onChangeText={setEditLocation}
+              placeholder="מועדון הופעות, תל אביב"
+              placeholderTextColor="#999"
+              accessibilityLabel="מיקום המופע"
+            />
+            {!!editError && <Text style={styles.errorText}>{editError}</Text>}
+            <TouchableOpacity style={styles.saveButton} onPress={saveEditShow} accessibilityRole="button">
+              <Text style={styles.saveButtonText}>שמירה</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.cancelButton} onPress={() => setEditOpen(false)} accessibilityRole="button">
+              <Text style={styles.cancelButtonText}>ביטול</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      <MessageModal
+        visible={message !== null}
+        title={message ? message.title : ''}
+        body={message ? message.body : ''}
+        onClose={() => setMessage(null)}
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F4F4F4' },
-  scrollContent: { padding: 20, paddingBottom: 50 },
+  scrollContent: { padding: 20, paddingBottom: 50, maxWidth: 640, width: '100%', alignSelf: 'center' },
   welcomeText: { fontSize: 22, fontWeight: 'bold', color: '#1A1A1A', alignSelf: 'flex-end', marginBottom: 5 },
   logoContainer: { alignItems: 'center', marginBottom: 35, marginTop: 10 },
-  logoImage: { width: width * 0.45, height: 130 }, 
+  logoImage: { width: Math.min(width * 0.45, 240), height: 130 },
   logoTitleText: { fontSize: 38, fontWeight: '900', color: '#1A1A1A', marginTop: 8, letterSpacing: 2 },
-  logoSubtitleText: { fontSize: 18, color: '#444', fontWeight: 'bold', marginTop: 6, textAlign: 'center' }, 
-  countdownCard: { backgroundColor: '#FFF', borderRadius: 15, padding: 20, marginBottom: 40, borderTopWidth: 5, borderTopColor: '#D32F2F', elevation: 4, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 8, position: 'relative' },
-  editShowButton: { position: 'absolute', top: 15, left: 15, zIndex: 10, padding: 5 },
+  logoSubtitleText: { fontSize: 18, color: '#444', fontWeight: 'bold', marginTop: 6, textAlign: 'center' },
+  countdownCard: {
+    backgroundColor: '#FFF', borderRadius: 15, padding: 20, marginBottom: 40,
+    borderTopWidth: 5, borderTopColor: '#D32F2F', elevation: 4,
+    shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 8, position: 'relative',
+  },
+  editShowButton: { position: 'absolute', top: 15, left: 15, zIndex: 10, padding: 8 },
   countdownTitle: { fontSize: 18, fontWeight: 'bold', color: '#1A1A1A', textAlign: 'center', marginBottom: 15 },
+  soonText: { fontSize: 16, color: '#555', textAlign: 'center', lineHeight: 24 },
   timerBox: { backgroundColor: '#1A1A1A', borderRadius: 8, paddingVertical: 12, alignItems: 'center', marginBottom: 15 },
   timerText: { color: '#FFF', fontSize: 22, fontWeight: 'bold', letterSpacing: 1 },
   divider: { height: 1, backgroundColor: '#EEEEEE', marginBottom: 15 },
-  
-  // סגנונות חדשים לשורת המיקום ועריכתה
-  locationContainerRow: { 
-    flexDirection: 'row', 
-    justifyContent: 'center', 
-    alignItems: 'center', 
-    marginBottom: 5 
-  },
-  inlineEditButton: { 
-    marginRight: 8, 
-    padding: 3 
-  },
-  locationText: { fontSize: 16, color: '#555', textAlign: 'center' }, 
-  
+  locationText: { fontSize: 16, color: '#555', textAlign: 'center', marginBottom: 5 },
+  noteText: { fontSize: 14, color: '#777', textAlign: 'center', marginBottom: 5 },
   dateText: { fontSize: 16, color: '#D32F2F', textAlign: 'center', fontWeight: 'bold', marginBottom: 20 },
   calendarButton: { backgroundColor: '#D32F2F', borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
   calendarButtonText: { color: '#FFF', fontSize: 18, fontWeight: 'bold' },
+  ticketsButton: {
+    borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 10,
+    borderWidth: 2, borderColor: '#D32F2F',
+  },
+  ticketsButtonText: { color: '#D32F2F', fontSize: 18, fontWeight: 'bold' },
   sectionHeader: { flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 },
-  sectionTitle: { fontSize: 22, fontWeight: '900', color: '#1A1A1A' },
-  addAppVideoButton: { padding: 5 },
+  sectionTitle: { fontSize: 22, fontWeight: '900', color: '#1A1A1A', textAlign: 'right', marginBottom: 15 },
+  addVideoButton: { padding: 5 },
   videoScrollContainer: { flexDirection: 'row-reverse', paddingBottom: 10 },
-  videoCard: { width: width * 0.45, backgroundColor: '#FFF', borderRadius: 15, marginLeft: 15, overflow: 'hidden', elevation: 3, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 5 },
-  videoPlaceholder: { height: 120, backgroundColor: '#000', justifyContent: 'center', alignItems: 'center' },
-  playIcon: { position: 'absolute' },
-  editVideoButton: { position: 'absolute', top: 0, left: 0, backgroundColor: 'rgba(211, 47, 47, 0.85)', padding: 8, borderBottomRightRadius: 10, zIndex: 10 },
+  videoCard: {
+    width: cardWidth, backgroundColor: '#FFF', borderRadius: 15, marginLeft: 15,
+    overflow: 'hidden', elevation: 3, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 5,
+  },
+  videoPlaceholder: { height: 120, backgroundColor: '#000', justifyContent: 'center', alignItems: 'center', gap: 6 },
+  videoSoonText: { color: 'rgba(255,255,255,0.75)', fontSize: 13, fontWeight: '600' },
   videoTextContainer: { padding: 10 },
   videoName: { fontSize: 18, fontWeight: '900', color: '#D32F2F', textAlign: 'right' },
-  videoStyleText: { fontSize: 14, color: '#666', textAlign: 'right', marginTop: 2, marginBottom: 8 },
-  youtubeUploadButton: { backgroundColor: '#FF0000', borderRadius: 8, paddingVertical: 6, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center', marginTop: 5 },
-  buttonContent: { flexDirection: 'row', alignItems: 'center' },
-  youtubeButtonText: { color: '#FFF', fontSize: 12, fontWeight: 'bold', marginRight: 6 },
-  youtubeSuccessBadge: { flexDirection: 'row-reverse', alignItems: 'center', backgroundColor: '#E8F5E9', paddingVertical: 5, paddingHorizontal: 8, borderRadius: 6, marginTop: 5, alignSelf: 'flex-end' },
-  youtubeSuccessText: { color: '#2E7D32', fontSize: 12, fontWeight: 'bold', marginRight: 4 },
+  videoStyleText: { fontSize: 14, color: '#666', textAlign: 'right', marginTop: 2 },
   performanceCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFF', padding: 15, borderRadius: 15, marginBottom: 15, elevation: 2 },
   avatarCircle: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#1A1A1A', justifyContent: 'center', alignItems: 'center', marginLeft: 15 },
   performanceInfo: { flex: 1, alignItems: 'flex-end', marginRight: 10 },
   performanceName: { fontSize: 18, fontWeight: 'bold', color: '#1A1A1A', textAlign: 'right' },
   performanceStyle: { fontSize: 14, color: '#666', textAlign: 'right', marginTop: 4 },
-  editPencilButton: { padding: 5 }
+  modalContainer: { flex: 1, backgroundColor: '#F4F4F4' },
+  modalHeader: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: 16, paddingVertical: 14, backgroundColor: '#FFF',
+    borderBottomWidth: 1, borderBottomColor: '#EEE',
+  },
+  closeButton: { padding: 6 },
+  modalTitle: { fontSize: 18, fontWeight: '900', color: '#1A1A1A', flex: 1, textAlign: 'right' },
+  videoPlayer: { width: '100%', aspectRatio: 16 / 9, backgroundColor: '#000', marginTop: 20 },
+  emptyState: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 30 },
+  emptyText: { fontSize: 16, color: '#777', textAlign: 'center', marginTop: 14, lineHeight: 23 },
+  veil: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 24 },
+  editCard: { width: '100%', maxWidth: 440, backgroundColor: '#FFF', borderRadius: 18, padding: 22 },
+  editTitle: { fontSize: 20, fontWeight: '900', color: '#1A1A1A', textAlign: 'right', marginBottom: 16 },
+  fieldLabel: { fontSize: 14, fontWeight: '700', color: '#444', textAlign: 'right', marginBottom: 6 },
+  input: {
+    backgroundColor: '#FFF', borderWidth: 1, borderColor: '#CCC', borderRadius: 12,
+    padding: 13, fontSize: 16, marginBottom: 14, textAlign: 'right',
+  },
+  errorText: { color: '#D32F2F', fontWeight: 'bold', textAlign: 'right', marginBottom: 12 },
+  saveButton: { backgroundColor: '#D32F2F', borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
+  saveButtonText: { color: '#FFF', fontSize: 17, fontWeight: 'bold' },
+  cancelButton: { paddingVertical: 12, alignItems: 'center', marginTop: 4 },
+  cancelButtonText: { color: '#555', fontSize: 16, fontWeight: '600' },
 });

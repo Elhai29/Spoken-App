@@ -1,86 +1,212 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native';
+import {
+  View, Text, TextInput, TouchableOpacity, StyleSheet,
+  KeyboardAvoidingView, Platform, ScrollView,
+} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import MessageModal from './components/MessageModal';
 
-export default function AuthScreen({ onLogin }) {
+// התחברות מקומית במכשיר בלבד (שלב ביניים עד שיוקם שרת).
+// הסיסמה לא נשמרת כטקסט גלוי אלא כ-hash פשוט, אבל זו לא אבטחה
+// אמיתית — לפני פרסום לקהל רחב חובה התחברות מול שרת (PUBLISHING.md).
+const USERS_KEY = 'spoken-local-users';
+const SESSION_KEY = 'spoken-session-user';
+
+function hashPassword(username, password) {
+  let h = 2166136261;
+  const str = `${String(username).toLowerCase()}:${password}`;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `local$${(h >>> 0).toString(16)}`;
+}
+
+async function loadUsers() {
+  try {
+    const raw = await AsyncStorage.getItem(USERS_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+export default function AuthScreen({ userName, onLogin, onLogout }) {
   const [isRegistering, setIsRegistering] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState(null);
 
   const handleAuth = async () => {
-    if (!username || !password) {
-      setError('אנא מלא את כל השדות');
+    const name = username.trim();
+    if (name.length < 2) {
+      setError('שם המשתמש חייב להיות באורך 2 תווים לפחות');
       return;
     }
-
-    if (isRegistering) {
-      if (password !== confirmPassword) {
-        setError('הסיסמאות אינן תואמות');
-        return;
-      }
-      await AsyncStorage.setItem('registeredUser', JSON.stringify({ username, password }));
-      Alert.alert('הצלחה', 'נרשמת בהצלחה! כעת ניתן להתחבר');
-      setIsRegistering(false);
-    } else {
-      const savedUser = await AsyncStorage.getItem('registeredUser');
-      const userData = savedUser ? JSON.parse(savedUser) : null;
-      
-      if (userData && userData.username === username && userData.password === password) {
-        onLogin(username);
+    if (password.length < 8) {
+      setError('הסיסמה חייבת להיות באורך 8 תווים לפחות');
+      return;
+    }
+    setError('');
+    setBusy(true);
+    try {
+      const users = await loadUsers();
+      if (isRegistering) {
+        if (password !== confirmPassword) {
+          setError('הסיסמאות אינן תואמות');
+          return;
+        }
+        if (users[name]) {
+          setError('שם המשתמש כבר תפוס במכשיר הזה. נסו להתחבר או בחרו שם אחר');
+          return;
+        }
+        users[name] = { passwordHash: hashPassword(name, password), createdAt: new Date().toISOString() };
+        await AsyncStorage.setItem(USERS_KEY, JSON.stringify(users));
+        await AsyncStorage.setItem(SESSION_KEY, name);
+        onLogin(name);
+        setMessage({ title: 'ברוכים הבאים ל-SPOKEN 🎤', body: `נרשמת בהצלחה כ${name}.` });
       } else {
-        setError('שם משתמש או סיסמה אינם נכונים');
+        const user = users[name];
+        if (!user || user.passwordHash !== hashPassword(name, password)) {
+          setError('שם משתמש או סיסמה אינם נכונים');
+          return;
+        }
+        await AsyncStorage.setItem(SESSION_KEY, name);
+        onLogin(name);
       }
+    } catch (e) {
+      setError('משהו השתבש. נסו שוב.');
+    } finally {
+      setBusy(false);
     }
   };
-  
+
+  const handleLogout = async () => {
+    try {
+      await AsyncStorage.removeItem(SESSION_KEY);
+    } catch (e) {}
+    onLogout();
+  };
+
+  if (userName) {
+    return (
+      <ScrollView contentContainerStyle={styles.container}>
+        <View style={styles.inner}>
+          <Text style={styles.title}>החשבון שלי</Text>
+          <Text style={styles.loggedText}>מחובר כ{userName} 👋</Text>
+          <Text style={styles.noteText}>
+            החשבון שמור במכשיר הזה בלבד בשלב זה. בהמשך תהיה התחברות מסונכרנת בין מכשירים.
+          </Text>
+          <TouchableOpacity
+            style={styles.button}
+            onPress={handleLogout}
+            accessibilityRole="button"
+            accessibilityLabel="התנתקות"
+          >
+            <Text style={styles.buttonText}>התנתקות</Text>
+          </TouchableOpacity>
+        </View>
+        <MessageModal
+          visible={message !== null}
+          title={message ? message.title : ''}
+          body={message ? message.body : ''}
+          onClose={() => setMessage(null)}
+        />
+      </ScrollView>
+    );
+  }
+
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.container}>
-      <View style={styles.innerContainer}>
-        <Text style={styles.title}>{isRegistering ? 'הרשמה' : 'התחברות'}</Text>
-        
-        <TextInput 
-          style={styles.input} 
-          placeholder="שם משתמש" 
-          placeholderTextColor="#999" // זה מה שנותן את הכיתוב האפור
-          value={username} 
-          onChangeText={setUsername} 
-        />
-        <TextInput 
-          style={styles.input} 
-          placeholder="סיסמה" 
-          placeholderTextColor="#999" // זה מה שנותן את הכיתוב האפור
-          secureTextEntry 
-          value={password} 
-          onChangeText={setPassword} 
-        />
-        
-        {isRegistering && (
-          <TextInput style={styles.input} placeholder="אשר סיסמה" secureTextEntry value={confirmPassword} onChangeText={setConfirmPassword} />
-        )}
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <View style={styles.inner}>
+          <Text style={styles.title}>{isRegistering ? 'הרשמה' : 'התחברות'}</Text>
+          <Text style={styles.noteText}>
+            אפשר לצפות במופעים ובמשתתפים גם בלי חשבון. התחברות נדרשת רק לעריכה ולניהול.
+          </Text>
 
-        {error !== '' && <Text style={styles.errorText}>{error}</Text>}
+          <TextInput
+            style={styles.input}
+            placeholder="שם משתמש"
+            placeholderTextColor="#999"
+            value={username}
+            onChangeText={setUsername}
+            autoCapitalize="none"
+            autoCorrect={false}
+            accessibilityLabel="שם משתמש"
+          />
+          <TextInput
+            style={styles.input}
+            placeholder="סיסמה (8 תווים לפחות)"
+            placeholderTextColor="#999"
+            secureTextEntry
+            value={password}
+            onChangeText={setPassword}
+            accessibilityLabel="סיסמה"
+          />
+          {isRegistering && (
+            <TextInput
+              style={styles.input}
+              placeholder="אימות סיסמה"
+              placeholderTextColor="#999"
+              secureTextEntry
+              value={confirmPassword}
+              onChangeText={setConfirmPassword}
+              accessibilityLabel="אימות סיסמה"
+            />
+          )}
 
-        <TouchableOpacity style={styles.button} onPress={handleAuth}>
-          <Text style={styles.buttonText}>{isRegistering ? 'הירשם' : 'התחבר'}</Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity onPress={() => setIsRegistering(!isRegistering)}>
-          <Text style={styles.toggleText}>{isRegistering ? 'כבר יש חשבון? התחבר' : 'אין חשבון? הירשם'}</Text>
-        </TouchableOpacity>
-      </View>
+          {!!error && <Text style={styles.errorText}>{error}</Text>}
+
+          <TouchableOpacity
+            style={[styles.button, busy && styles.buttonDisabled]}
+            onPress={handleAuth}
+            disabled={busy}
+            accessibilityRole="button"
+            accessibilityLabel={isRegistering ? 'הרשמה' : 'התחברות'}
+          >
+            <Text style={styles.buttonText}>{busy ? 'רגע…' : isRegistering ? 'הירשם' : 'התחבר'}</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => {
+              setIsRegistering(!isRegistering);
+              setError('');
+            }}
+            accessibilityRole="button"
+          >
+            <Text style={styles.toggleText}>
+              {isRegistering ? 'כבר יש חשבון? התחבר' : 'אין חשבון? הירשם'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+      <MessageModal
+        visible={message !== null}
+        title={message ? message.title : ''}
+        body={message ? message.body : ''}
+        onClose={() => setMessage(null)}
+      />
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#F4F4F4' },
-  innerContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 25 },
-  title: { fontSize: 32, fontWeight: '900', marginBottom: 40, color: '#1A1A1A' },
-  input: { width: '100%', backgroundColor: '#FFF', padding: 18, borderRadius: 12, marginBottom: 15, borderWidth: 1, borderColor: '#CCC', fontSize: 16 },
-  errorText: { color: '#D32F2F', marginBottom: 15, fontWeight: 'bold' },
-  button: { width: '100%', backgroundColor: '#D32F2F', padding: 18, borderRadius: 12, alignItems: 'center' },
+  container: { flexGrow: 1, backgroundColor: '#F4F4F4', justifyContent: 'center' },
+  inner: { padding: 25, maxWidth: 480, width: '100%', alignSelf: 'center', alignItems: 'stretch' },
+  title: { fontSize: 32, fontWeight: '900', marginBottom: 14, color: '#1A1A1A', textAlign: 'center' },
+  loggedText: { fontSize: 20, fontWeight: '800', color: '#1A1A1A', textAlign: 'center', marginBottom: 10 },
+  noteText: { fontSize: 15, color: '#666', textAlign: 'center', lineHeight: 22, marginBottom: 24 },
+  input: {
+    backgroundColor: '#FFF', padding: 16, borderRadius: 12, marginBottom: 14,
+    borderWidth: 1, borderColor: '#CCC', fontSize: 16, textAlign: 'right',
+  },
+  errorText: { color: '#D32F2F', marginBottom: 14, fontWeight: 'bold', textAlign: 'right' },
+  button: { backgroundColor: '#D32F2F', padding: 17, borderRadius: 12, alignItems: 'center' },
+  buttonDisabled: { opacity: 0.55 },
   buttonText: { color: '#FFF', fontSize: 18, fontWeight: 'bold' },
-  toggleText: { marginTop: 20, color: '#555', fontWeight: '600' }
+  toggleText: { marginTop: 20, color: '#555', fontWeight: '600', textAlign: 'center', fontSize: 16 },
 });
