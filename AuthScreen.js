@@ -203,7 +203,7 @@ export default function AuthScreen({ userName, onLogin, onLogout }) {
 const styles = StyleSheet.create({
   container: { flexGrow: 1, backgroundColor: '#F4F4F4', justifyContent: 'center' },
   inner: { padding: 25, maxWidth: 480, width: '100%', alignSelf: 'center', alignItems: 'stretch' },
-  logoImage: { width: 220, height: 224, alignSelf: 'center', marginBottom: 8 },
+  logoImage: { width: 180, height: 183, alignSelf: 'center', marginBottom: 8 },
   title: { fontSize: 32, fontWeight: '900', marginBottom: 14, color: '#1A1A1A', textAlign: 'center' },
   loggedText: { fontSize: 20, fontWeight: '800', color: '#1A1A1A', textAlign: 'center', marginBottom: 10 },
   noteText: { fontSize: 15, color: '#666', textAlign: 'center', lineHeight: 22, marginBottom: 24 },

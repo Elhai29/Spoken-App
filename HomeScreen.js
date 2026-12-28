@@ -377,8 +377,8 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F4F4F4' },
   scrollContent: { padding: 20, paddingBottom: 50, maxWidth: 640, width: '100%', alignSelf: 'center' },
   welcomeText: { fontSize: 22, fontWeight: 'bold', color: '#1A1A1A', alignSelf: 'flex-end', marginBottom: 5 },
-  logoContainer: { alignItems: 'center', marginBottom: 35, marginTop: 10 },
-  logoImage: { width: Math.min(width * 0.78, 360), height: Math.min(width * 0.78, 360) * 1.02 },
+  logoContainer: { alignItems: 'center', marginBottom: 28, marginTop: 6 },
+  logoImage: { width: Math.min(width * 0.62, 285), height: Math.min(width * 0.62, 285) * 1.02 },
   logoTitleText: { fontSize: 38, fontWeight: '900', color: '#1A1A1A', marginTop: 8, letterSpacing: 2 },
   logoSubtitleText: { fontSize: 18, color: '#444', fontWeight: 'bold', marginTop: 6, textAlign: 'center' },
   countdownCard: {
