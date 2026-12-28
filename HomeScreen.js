@@ -320,60 +320,6 @@ export default function HomeScreen({
           </Text>
         )}
 
-        {!!userName && showNotification && showNotification.dateISO === show.dateISO && !showPast && (
-          <View style={styles.rsvpCard}>
-            <Text style={styles.rsvpTitle}>🔔 {showNotification.title}</Text>
-            <Text style={styles.rsvpText}>
-              {formatShowDate(showNotification.dateISO)}
-              {showNotification.location ? ` · ${showNotification.location}` : ''}
-            </Text>
-            <Text style={styles.rsvpQuestion}>{showNotification.question}</Text>
-            <Text style={styles.rsvpText}>סמן לאיזו מטרה אתה מגיע:</Text>
-            {RSVP_CHOICES.map((choice) => {
-              const selected = myRsvpChoice === choice.key;
-              return (
-                <TouchableOpacity
-                  key={choice.key}
-                  style={[styles.rsvpButton, selected && styles.rsvpButtonSelected]}
-                  onPress={() => onAnswerRsvp && onAnswerRsvp(choice.key)}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected }}
-                  accessibilityLabel={choice.label}
-                >
-                  <MaterialCommunityIcons
-                    name={selected ? 'radiobox-marked' : 'radiobox-blank'}
-                    size={24}
-                    color={selected ? '#FFF' : '#D32F2F'}
-                  />
-                  <Text style={[styles.rsvpButtonText, selected && styles.rsvpButtonTextSelected]}>
-                    {choice.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-            {!!myRsvpChoice && (
-              <Text style={styles.rsvpSaved}>התשובה נשמרה ✓ אפשר לשנות בכל רגע.</Text>
-            )}
-            {(role === 'owner' || role === 'manager') && rsvpSummary && (
-              <View style={styles.rsvpSummaryBox}>
-                <Text style={styles.rsvpSummaryTitle}>אישורי הגעה עד כה</Text>
-                <Text style={styles.rsvpText}>
-                  🎤 מקריאי שירה ({rsvpSummary.reader.length}):
-                  {rsvpSummary.reader.length ? ` ${rsvpSummary.reader.join(', ')}` : ' עדיין אין'}
-                </Text>
-                <Text style={styles.rsvpText}>
-                  🎧 קהל ({rsvpSummary.audience.length}):
-                  {rsvpSummary.audience.length ? ` ${rsvpSummary.audience.join(', ')}` : ' עדיין אין'}
-                </Text>
-                <Text style={styles.rsvpText}>
-                  לא מגיעים ({rsvpSummary['not-coming'].length}):
-                  {rsvpSummary['not-coming'].length ? ` ${rsvpSummary['not-coming'].join(', ')}` : ' עדיין אין'}
-                </Text>
-              </View>
-            )}
-          </View>
-        )}
-
         <View style={styles.logoContainer}>
           <Image
             source={require('./assets/logo.png')}

@@ -27,18 +27,22 @@ self.addEventListener('push', (event) => {
       badge: '/icons/icon-192.png',
       lang: 'he',
       dir: 'rtl',
-      data: { url: data.url || '/' },
+      data: { url: data.url || '/?rsvp=1' },
     })
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || '/';
+  const url = (event.notification.data && event.notification.data.url) || '/?rsvp=1';
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clients) => {
       for (const client of clients) {
-        if ('focus' in client) return client.focus();
+        if ('focus' in client) {
+          await client.focus();
+          client.postMessage({ type: 'spoken-open-rsvp' });
+          return client;
+        }
       }
       if (self.clients.openWindow) return self.clients.openWindow(url);
       return null;

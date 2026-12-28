@@ -336,7 +336,7 @@ async function handlePutShow(request, env, user) {
     push = await sendPushToAll(env, {
       title: notification.title,
       body: `${location} · ${notification.question} סמן באפליקציה: קהל או מקריא שירה.`,
-      url: '/',
+      url: '/?rsvp=1',
     });
   }
 

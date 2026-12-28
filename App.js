@@ -12,6 +12,7 @@ import ParticipantsScreen from './ParticipantsScreen';
 import ContactScreen from './ContactScreen';
 import AuthScreen from './AuthScreen';
 import PermissionsScreen from './PermissionsScreen';
+import RsvpModal from './components/RsvpModal';
 import { roleForUser, can, permissionsForUser, validateAddManager, validateRemoveManager, validateSetPersonPermissions } from './lib/permissions';
 import { loadManagers, saveManagers, loadParticipants, saveParticipants, loadShowNotification, saveShowNotification, loadRsvps, saveRsvps } from './lib/store';
 import { createShowNotification, answerRsvp, myRsvp, summarizeRsvps } from './lib/notifications';
@@ -34,6 +35,7 @@ export default function App() {
   const [participants, setParticipants] = useState([]);
   const [showNotification, setShowNotification] = useState(null);
   const [rsvps, setRsvps] = useState({});
+  const [rsvpOpen, setRsvpOpen] = useState(false);
 
   useEffect(() => {
     AsyncStorage.getItem(SESSION_KEY)
@@ -49,6 +51,18 @@ export default function App() {
     loadShowNotification().then(setShowNotification).catch(() => {});
     loadRsvps().then(setRsvps).catch(() => {});
     registerServiceWorker().catch(() => {});
+    // לחיצה על התראת הפוש בטלפון פותחת את מענה ההגעה.
+    try {
+      if (typeof window !== 'undefined' && window.location
+        && new URLSearchParams(window.location.search).get('rsvp') === '1') {
+        setRsvpOpen(true);
+      }
+      if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+        navigator.serviceWorker.addEventListener('message', (event) => {
+          if (event.data && event.data.type === 'spoken-open-rsvp') setRsvpOpen(true);
+        });
+      }
+    } catch (e) {}
     if (apiEnabled()) refreshFromServer().catch(() => {});
   }, []);
 
@@ -291,6 +305,8 @@ export default function App() {
                 isParticipant={participants.some(
                   (p) => (p.username || p.name) === userName
                 )}
+                hasShowNotification={!!showNotification}
+                onOpenRsvp={() => setRsvpOpen(true)}
                 onLogin={(name) => { setUserName(name); if (apiEnabled()) { refreshFromServer().catch(() => {}); subscribeToPush().catch(() => {}); } }}
                 onLogout={() => setUserName(null)}
               />
@@ -320,6 +336,15 @@ export default function App() {
             </Drawer.Screen>
           )}
         </Drawer.Navigator>
+        <RsvpModal
+          visible={rsvpOpen && !!userName && !!showNotification}
+          notification={showNotification}
+          myChoice={showNotification ? myRsvp(rsvps, showNotification.id, userName) : null}
+          summary={showNotification ? summarizeRsvps(rsvps, showNotification.id) : null}
+          canSeeSummary={role === 'owner' || role === 'manager'}
+          onAnswer={handleAnswerRsvp}
+          onClose={() => setRsvpOpen(false)}
+        />
       </NavigationContainer>
     </SafeAreaProvider>
   );

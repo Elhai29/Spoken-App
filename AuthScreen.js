@@ -35,7 +35,7 @@ async function loadUsers() {
   }
 }
 
-export default function AuthScreen({ userName, role, permissions, isParticipant, onLogin, onLogout }) {
+export default function AuthScreen({ userName, role, permissions, isParticipant, hasShowNotification, onOpenRsvp, onLogin, onLogout }) {
   const [isRegistering, setIsRegistering] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -120,6 +120,16 @@ export default function AuthScreen({ userName, role, permissions, isParticipant,
           <Text style={styles.title}>החשבון שלי</Text>
           <Text style={styles.loggedText}>מחובר כ{userName} 👋</Text>
           <MyPermissions role={role} permissions={permissions} isParticipant={isParticipant} />
+          {hasShowNotification && (
+            <TouchableOpacity
+              style={[styles.button, styles.pushButton]}
+              onPress={onOpenRsvp}
+              accessibilityRole="button"
+              accessibilityLabel="מענה להודעת המופע החדש"
+            >
+              <Text style={styles.buttonText}>מענה להודעת המופע החדש 🔔</Text>
+            </TouchableOpacity>
+          )}
           {role === 'owner' && (
             <Text style={styles.noteText}>
               אתה מחבר האפליקציה ומנהל־העל: כל ההרשאות שלך, כולל עדכון המופע,
