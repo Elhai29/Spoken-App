@@ -467,6 +467,9 @@ async function handleUploadMedia(request, env, user) {
       : 'הסרטון גדול מדי (עד 100MB).');
   }
 
+  if (!env.MEDIA) {
+    return errorJson(request, env, 501, 'אחסון המדיה בשרת עדיין לא מופעל.');
+  }
   const random = [...crypto.getRandomValues(new Uint8Array(6))]
     .map((b) => b.toString(16).padStart(2, '0')).join('');
   const key = `participants/${encodeURIComponent(user.username)}/${kind}-${Date.now()}-${random}.${extensionFor(file)}`;
@@ -496,6 +499,7 @@ async function handleUploadMedia(request, env, user) {
 }
 
 async function handleGetMedia(request, env, pathname) {
+  if (!env.MEDIA) return errorJson(request, env, 404, 'הקובץ לא נמצא.');
   const rawKey = pathname.slice('/media/'.length);
   let decodedKey = rawKey;
   try { decodedKey = decodeURIComponent(rawKey); } catch (e) { /* נשארים עם הגולמי */ }

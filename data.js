@@ -10,7 +10,7 @@ export const APP_NAME = 'spoken IL';
 // 'https://spoken-api.<החשבון שלך>.workers.dev'
 // כל עוד זה ריק, האפליקציה עובדת מקומית במכשיר בלבד.
 // הוראות פריסה: server/README.md
-export const API_BASE_URL = '';
+export const API_BASE_URL = 'https://spoken-api.elhai2011.workers.dev';
 export const APP_SLOGAN = 'כל ההופעות. כל הדיבור. במקום אחד.';
 
 // מחבר האפליקציה ומנהל־העל: אלחי. לו כל ההרשאות, כולל מינוי

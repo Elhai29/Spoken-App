@@ -37,11 +37,11 @@ npx wrangler login        # התחברות לחשבון Cloudflare שלך בדפ
    npx wrangler d1 execute spoken-db --remote --file=./schema.sql
    ```
 
-3. **יצירת אחסון מדיה R2:**
-
-   ```bash
-   npx wrangler r2 bucket create spoken-media
-   ```
+3. **אחסון מדיה R2 — אופציונלי, לא מופעל:** Cloudflare דורש
+   הפעלת R2 מהדשבורד ולעיתים אמצעי תשלום. בלי R2 הכול עובד
+   חוץ מהעלאת תמונות/סרטונים לשרת. להפעלה בעתיד:
+   `npx wrangler r2 bucket create spoken-media` והוספת בלוק
+   `[[r2_buckets]]` ל-`wrangler.toml` (מופיע שם כהערה).
 
 4. **מפתחות Push (VAPID):**
 

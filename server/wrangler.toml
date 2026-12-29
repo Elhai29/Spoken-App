@@ -20,6 +20,9 @@ database_name = "spoken-db"
 # החלף ב-id שתקבל מהפקודה: npx wrangler d1 create spoken-db
 database_id = "REPLACE_WITH_D1_DATABASE_ID"
 
-[[r2_buckets]]
-binding = "MEDIA"
-bucket_name = "spoken-media"
+# R2 לא מופעל (אלחי לא רוצה תשלום). בלי זה הכול עובד חוץ
+# מהעלאת תמונות/סרטונים לשרת. להפעלה בעתיד: צור bucket
+# בשם spoken-media והוסף:
+# [[r2_buckets]]
+# binding = "MEDIA"
+# bucket_name = "spoken-media"
